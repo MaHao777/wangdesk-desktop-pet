@@ -417,7 +417,7 @@ public class TrayIconManager : IDisposable
             _autoStartService,
             _systemMonitor,
             ShutdownApplication);
-        _settingsPopupWindow.ShowAtBottomRight(bottomMargin: 4);
+        _settingsPopupWindow.ShowAtBottomRight(bottomMargin: 20);
     }
 
     /// <summary>
@@ -439,7 +439,7 @@ public class TrayIconManager : IDisposable
 
         _pomodoroPopupWindow?.Dispose();
         _pomodoroPopupWindow = new PomodoroPopupWindow(_settingsService, _reminderService);
-        _pomodoroPopupWindow.ShowAtBottomRight(bottomMargin: 4);
+        _pomodoroPopupWindow.ShowAtBottomRight(bottomMargin: 20);
     }
 
     /// <summary>
