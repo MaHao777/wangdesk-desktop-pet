@@ -1,105 +1,44 @@
 # WangDesk
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[English](README.md) · [简体中文](README.zh-CN.md)
 
-一个带有番茄钟和快捷工具的 Windows 系统托盘桌宠应用。
+WangDesk 是一只住在 Windows 系统托盘里的桌宠。CPU 越忙，它跑得越快。点一下就能开始专注计时，右键可以查看电脑状态。
 
-WangDesk 是一个轻量级 Windows 效率工具，常驻在**系统托盘**中，并显示一个带动画效果的**桌面宠物**。它把**番茄钟**、设备状态查看和一些实用小工具结合在一起，适合专注工作场景。
+![泰迪、柴犬、比格犬、橘猫、三花猫和暹罗猫的奔跑动画](docs/pets.gif)
 
-<p align="center">
-  <img src="src/WangDesk.App/assets/app.png" alt="WangDesk 应用图标" width="160" />
-</p>
+## 下载安装
 
-## 为什么选择 WangDesk
+适用于 Windows 10 / 11（x64）。两个版本都自带 .NET 运行时。升级前请先从托盘退出旧版。
 
-- 提供随手可用的番茄钟专注流程。
-- 在托盘界面中快速查看 CPU、内存、磁盘等状态。
-- 用更轻松的桌宠形态反馈当前设备活动。
+- **[安装版](https://github.com/MaHao777/wangdesk-desktop-pet/releases/latest/download/setup.exe)** — 双击 `setup.exe`，按向导安装后从开始菜单启动。
+- **[免安装版](https://github.com/MaHao777/wangdesk-desktop-pet/releases/latest/download/WangDesk-win-x64.zip)** — 完整解压 ZIP，再双击 `WangDesk.App.exe`。
 
-## 功能特性
+启动后不会弹出主窗口。请在任务栏时钟旁找奔跑的泰迪。如果没看到，点开托盘的隐藏图标。
 
-- 带动画效果的系统托盘桌宠。
-- 用于专注和休息循环的番茄钟窗口。
-- CPU、内存、磁盘占用的快速状态面板。
-- 基于托盘的快捷工具和设置入口。
-- 可选开机自启动。
+## 托盘操作
 
-## 项目说明
+| 操作 | 功能 |
+| --- | --- |
+| 左键单击 | 设置专注和休息时长，开始或结束计时，查看今日累计专注时间。 |
+| 右键单击 | 查看 CPU、内存、GPU、网络流量和磁盘空间，设置开机自启或退出程序。 |
+| 右键 → 更换桌宠 | 从上图六款形象中选择一款，下次启动时保留选择。 |
 
-一个集桌面宠物、番茄钟、设备状态监控和快捷工具于一体的 Windows 托盘应用。
+关闭 Windows 动画效果后，桌宠会保持静止。安装版和免安装版都将设置保存在 `%AppData%\WangDesk\settings.json`。
 
-## 目标平台
+## 从源码运行
 
-- Windows 10 / Windows 11
+在 Windows 上安装 .NET 9 SDK，然后在仓库根目录运行以下命令。构建时会自动生成桌宠动画帧。
 
-## 开发环境要求
-
-- .NET 9 SDK
-
-## 快速开始
-
-### 普通 Windows 用户（推荐）
-
-1. 使用 `Build-Setup.cmd` 生成的 `setup.exe`，或者直接下载 release 中提供的安装包。
-2. 双击 `setup.exe`。
-3. 按安装向导完成安装。
-4. 安装完成后，从开始菜单或桌面快捷方式启动 WangDesk。
-5. 这个安装包不需要额外安装 .NET。
-
-### 便携版
-
-1. 使用 `Package-WangDesk.cmd` 生成的 `WangDesk-win-x64.zip`，或者直接下载 release 中提供的同名压缩包。
-2. 解压压缩包到任意目录。
-3. 双击 `WangDesk.App.exe`。
-4. 如果没有看到主窗口，请到右下角时钟附近的系统托盘查看 WangDesk 图标。
-
-### 从源码直接启动
-
-1. 在项目根目录双击 `Start-WangDesk.cmd`。
-2. 如果 WangDesk 已经构建完成，会直接启动。
-3. 第一次运行时，如果本机已安装 `.NET 9 SDK`，脚本会自动完成构建。
-
-### 开发者
-
-```bash
-dotnet restore
-dotnet run --project src/WangDesk.App/WangDesk.App.csproj
+```powershell
+dotnet build WangDesk.sln -c Release
+dotnet run --project src/WangDesk.App -c Release
 ```
 
-## 构建
+也可以双击 `Start-WangDesk.cmd` 快速启动。
 
-```bash
-dotnet build src/WangDesk.App/WangDesk.App.csproj
-```
+| 打包脚本 | 生成文件 |
+| --- | --- |
+| `Package-WangDesk.cmd` | `artifacts\packages\WangDesk-win-x64.zip` |
+| `Build-Setup.cmd`（需 Inno Setup 6） | 上述 ZIP 和 `artifacts\installers\setup.exe` |
 
-## 发布
-
-双击 `Build-Setup.cmd` 即可生成可直接分发给普通用户的 Windows 安装包。
-
-安装包输出：
-
-- `artifacts\installers\WangDesk-Setup.exe`
-- `artifacts\installers\setup.exe`
-
-双击 `Package-WangDesk.cmd` 即可生成便携式自包含版本。
-
-输出文件：
-
-- `artifacts\packages\WangDesk-win-x64\`
-- `artifacts\packages\WangDesk-win-x64.zip`
-
-## 配置
-
-设置文件位置：
-
-`%AppData%\\WangDesk\\settings.json`
-
-## 截图
-
-<p align="center">
-  <img src="docs/image.png" alt="WangDesk 截图" width="150" />
-</p>
-
-## 关键词
-
-`windows 桌宠`, `系统托盘应用`, `番茄钟`, `Windows 效率工具`, `托盘工具`, `.NET 9`, `专注计时`
+运行 `dotnet run --project tools/Smoke -c Release` 可检查全部 864 帧动画和托盘交互。更多细节见[性能复测](docs/performance.md)和[视觉与动效规范](docs/ui.md)。

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
+using System.Diagnostics;
 using System.Linq;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
@@ -18,41 +18,41 @@ public class SystemMonitorService : ISystemMonitorService, IDisposable
 {
     private CancellationTokenSource? _cancellationTokenSource;
     private Task? _monitoringTask;
-    private readonly PerformanceCounter _cpuCounter;
-    private readonly PerformanceCounter _cpuUserCounter;
-    private readonly PerformanceCounter _cpuKernelCounter;
+    private long _idle, _kernel, _user;
+    private volatile SystemMetrics _latest = new();
+    private readonly GpuSampler _gpu = new();
+    private volatile bool _showGpu;
+
+    public bool ShowGpu { set => _showGpu = value; }
+
     private long _lastBytesSent;
     private long _lastBytesReceived;
-    private DateTime _lastNetworkCheck;
-    private readonly object _lockObject = new();
-    private PerformanceCounter[]? _gpuCounters;
-    private DateTime _lastGpuCounterRefresh = DateTime.MinValue;
-
+    private long _lastNetworkCheck;
     public event EventHandler<SystemMetrics>? MetricsUpdated;
 
     public SystemMonitorService()
     {
-        _cpuCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total");
-        _cpuUserCounter = new PerformanceCounter("Processor", "% User Time", "_Total");
-        _cpuKernelCounter = new PerformanceCounter("Processor", "% Privileged Time", "_Total");
-        
-        // 初始化网络计数器
-        var interfaces = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(ni => ni.OperationalStatus == OperationalStatus.Up 
-                      && ni.NetworkInterfaceType != NetworkInterfaceType.Loopback);
-        
-        foreach (var ni in interfaces)
-        {
-            var stats = ni.GetIPv4Statistics();
-            _lastBytesSent += stats.BytesSent;
-            _lastBytesReceived += stats.BytesReceived;
-        }
-        _lastNetworkCheck = DateTime.Now;
-        
-        // 预热计数器
-        _cpuCounter.NextValue();
-        _cpuUserCounter.NextValue();
-        _cpuKernelCounter.NextValue();
+        GetSystemTimes(out _idle, out _kernel, out _user);
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+
+    private void SampleCpu(SystemMetrics metrics)
+    {
+        if (!GetSystemTimes(out long idle, out long kernel, out long user)) return;
+        // Windows includes idle time in kernel time.
+        long userDelta = user - _user;
+        long busyKernel = kernel - _kernel - (idle - _idle);
+        long total = kernel - _kernel + userDelta;
+        (_idle, _kernel, _user) = (idle, kernel, user);
+        if (total <= 0) return;
+
+        double Percent(long ticks) => Math.Round(Math.Clamp(100.0 * ticks / total, 0, 100), 1);
+        metrics.CpuUsage = Percent(userDelta + busyKernel);
+        metrics.CpuUserUsage = Percent(userDelta);
+        metrics.CpuKernelUsage = Percent(busyKernel);
+        metrics.CpuAvailable = Math.Round(100 - metrics.CpuUsage, 1);
     }
 
     public void StartMonitoring()
@@ -60,68 +60,55 @@ public class SystemMonitorService : ISystemMonitorService, IDisposable
         if (_monitoringTask != null) return;
 
         _cancellationTokenSource = new CancellationTokenSource();
+        var token = _cancellationTokenSource.Token;
         _monitoringTask = Task.Run(async () =>
         {
-            while (!_cancellationTokenSource.Token.IsCancellationRequested)
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            try
             {
-                try
+                do
                 {
-                    var metrics = GetMetrics();
+                    var metrics = Sample();
+                    _latest = metrics;
                     MetricsUpdated?.Invoke(this, metrics);
-                    await Task.Delay(1000, _cancellationTokenSource.Token);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (Exception)
-                {
-                    await Task.Delay(1000, _cancellationTokenSource.Token);
-                }
+                } while (await timer.WaitForNextTickAsync(token));
             }
-        }, _cancellationTokenSource.Token);
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            finally { _gpu.Dispose(); }
+        });
     }
 
     public void StopMonitoring()
     {
         _cancellationTokenSource?.Cancel();
-        _monitoringTask?.Wait(TimeSpan.FromSeconds(2));
+        _monitoringTask?.GetAwaiter().GetResult();
         _cancellationTokenSource?.Dispose();
         _cancellationTokenSource = null;
         _monitoringTask = null;
     }
 
-    public SystemMetrics GetMetrics()
+    public SystemMetrics GetMetrics() => _latest;
+
+    private SystemMetrics Sample()
     {
         var metrics = new SystemMetrics();
 
-        try
-        {
-            // CPU 信息
-            metrics.CpuUsage = Math.Round(_cpuCounter.NextValue(), 1);
-            metrics.CpuUserUsage = Math.Round(_cpuUserCounter.NextValue(), 1);
-            metrics.CpuKernelUsage = Math.Round(_cpuKernelCounter.NextValue(), 1);
-            metrics.CpuAvailable = Math.Round(100 - metrics.CpuUsage, 1);
+        // CPU 信息
+        SampleCpu(metrics);
 
-            // 内存信息
-            var memoryStatus = GetMemoryStatus();
-            metrics.MemoryTotalGB = Math.Round(memoryStatus.TotalPhysicalBytes / (1024.0 * 1024.0 * 1024.0), 2);
-            metrics.MemoryAvailableGB = Math.Round(memoryStatus.AvailablePhysical / (1024.0 * 1024.0 * 1024.0), 2);
-            metrics.MemoryUsedGB = Math.Round(metrics.MemoryTotalGB - metrics.MemoryAvailableGB, 2);
-            metrics.MemoryUsagePercent = Math.Round((metrics.MemoryUsedGB / metrics.MemoryTotalGB) * 100, 1);
+        // 内存信息
+        var memoryStatus = GetMemoryStatus();
+        metrics.MemoryTotalGB = Math.Round(memoryStatus.TotalPhysicalBytes / (1024.0 * 1024.0 * 1024.0), 2);
+        metrics.MemoryAvailableGB = Math.Round(memoryStatus.AvailablePhysical / (1024.0 * 1024.0 * 1024.0), 2);
+        metrics.MemoryUsedGB = Math.Round(metrics.MemoryTotalGB - metrics.MemoryAvailableGB, 2);
+        metrics.MemoryUsagePercent = metrics.MemoryTotalGB > 0
+            ? Math.Round((metrics.MemoryUsedGB / metrics.MemoryTotalGB) * 100, 1) : 0;
 
-            // 网络信息
-            var (sentSpeed, receivedSpeed) = GetNetworkSpeed();
-            metrics.NetworkSent = sentSpeed;
-            metrics.NetworkReceived = receivedSpeed;
+        // 网络信息
+        (metrics.NetworkSent, metrics.NetworkReceived) = GetNetworkSpeed();
 
-            // GPU 信息
-            metrics.GpuUsage = Math.Round(GetGpuUsage(), 1);
-        }
-        catch (Exception)
-        {
-            // 记录日志或处理异常
-        }
+        if (_showGpu) metrics.GpuUsage = _gpu.Sample();
+        else _gpu.Dispose();
 
         return metrics;
     }
@@ -164,40 +151,78 @@ public class SystemMonitorService : ISystemMonitorService, IDisposable
                 AvailablePhysical: (long)status.ullAvailPhys);
     }
 
+    // Layout from netioapi.h (MIB_IF_ROW2). Skip strings and addresses without
+    // allocating managed adapter objects or querying each adapter separately.
+    [StructLayout(LayoutKind.Sequential, Size = 257 * 2)]
+    private struct InterfaceName { }
+
+    [StructLayout(LayoutKind.Sequential, Size = 32)]
+    private struct PhysicalAddressBytes { }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct InterfaceRow
+    {
+        public ulong Luid;
+        public uint Index;
+        public Guid Id;
+        public InterfaceName Alias, Description;
+        public uint AddressLength;
+        public PhysicalAddressBytes Address, PermanentAddress;
+        public uint Mtu;
+        public NetworkInterfaceType Type;
+        public uint Tunnel, Media, PhysicalMedium, Access, Direction;
+        public byte Flags;
+        public OperationalStatus Status;
+        public uint AdminStatus, MediaConnectState;
+        public Guid NetworkId;
+        public uint Connection;
+        public ulong TransmitSpeed, ReceiveSpeed;
+        public ulong InOctets, InUnicast, InOther, InDiscards, InErrors, InUnknown,
+            InUnicastBytes, InMulticastBytes, InBroadcastBytes;
+        public ulong OutOctets, OutUnicast, OutOther, OutDiscards, OutErrors,
+            OutUnicastBytes, OutMulticastBytes, OutBroadcastBytes, QueueLength;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct InterfaceTable { public uint Count; public InterfaceRow First; }
+
+    [DllImport("iphlpapi.dll")]
+    private static extern uint GetIfTable2(out IntPtr table);
+
+    [DllImport("iphlpapi.dll")]
+    private static extern void FreeMibTable(IntPtr table);
+
     private (string SentSpeed, string ReceivedSpeed) GetNetworkSpeed()
     {
+        if (GetIfTable2(out var table) != 0) return ("0 B/s", "0 B/s");
         long currentBytesSent = 0;
         long currentBytesReceived = 0;
-
-        var interfaces = NetworkInterface.GetAllNetworkInterfaces()
-            .Where(ni => ni.OperationalStatus == OperationalStatus.Up 
-                      && ni.NetworkInterfaceType != NetworkInterfaceType.Loopback);
-
-        foreach (var ni in interfaces)
+        try
         {
-            var stats = ni.GetIPv4Statistics();
-            currentBytesSent += stats.BytesSent;
-            currentBytesReceived += stats.BytesReceived;
+            int count = Marshal.ReadInt32(table);
+            int stride = Marshal.SizeOf<InterfaceRow>();
+            var first = table + (int)Marshal.OffsetOf<InterfaceTable>(nameof(InterfaceTable.First));
+            for (int i = 0; i < count; i++)
+            {
+                var row = Marshal.PtrToStructure<InterfaceRow>(first + i * stride);
+                if (row.Status != OperationalStatus.Up || row.Type == NetworkInterfaceType.Loopback) continue;
+                currentBytesSent += (long)row.OutOctets;
+                currentBytesReceived += (long)row.InOctets;
+            }
         }
+        finally { FreeMibTable(table); }
 
-        var now = DateTime.Now;
-        var timeSpan = now - _lastNetworkCheck;
-        
-        if (timeSpan.TotalSeconds > 0)
-        {
-            var sentDiff = currentBytesSent - _lastBytesSent;
-            var receivedDiff = currentBytesReceived - _lastBytesReceived;
-            var sentSpeed = sentDiff / timeSpan.TotalSeconds;
-            var receivedSpeed = receivedDiff / timeSpan.TotalSeconds;
+        var now = Stopwatch.GetTimestamp();
+        var seconds = Stopwatch.GetElapsedTime(_lastNetworkCheck, now).TotalSeconds;
+        var sent = currentBytesSent - _lastBytesSent;
+        var received = currentBytesReceived - _lastBytesReceived;
+        bool firstSample = _lastNetworkCheck == 0;
+        _lastBytesSent = currentBytesSent;
+        _lastBytesReceived = currentBytesReceived;
+        _lastNetworkCheck = now;
+        if (firstSample || seconds <= 0) return ("0 B/s", "0 B/s");
 
-            _lastBytesSent = currentBytesSent;
-            _lastBytesReceived = currentBytesReceived;
-            _lastNetworkCheck = now;
-
-            return (FormatBytesSpeed(sentSpeed), FormatBytesSpeed(receivedSpeed));
-        }
-
-        return ("0 B/s", "0 B/s");
+        return (FormatBytesSpeed(Math.Max(0, sent / seconds)), FormatBytesSpeed(Math.Max(0, received / seconds)));
     }
 
     private static string FormatBytesSpeed(double bytesPerSecond)
@@ -215,100 +240,7 @@ public class SystemMonitorService : ISystemMonitorService, IDisposable
         return $"{bytesPerSecond:F0} B/s";
     }
 
-    public void Dispose()
-    {
-        StopMonitoring();
-        _cpuCounter?.Dispose();
-        _cpuUserCounter?.Dispose();
-        _cpuKernelCounter?.Dispose();
-        _cancellationTokenSource?.Dispose();
-        DisposeGpuCounters();
-    }
-
-    private double GetGpuUsage()
-    {
-        try
-        {
-            // 每 5 秒刷新一次 GPU 计数器实例列表（因为进程会变化）
-            if (_gpuCounters == null || (DateTime.Now - _lastGpuCounterRefresh).TotalSeconds > 5)
-            {
-                RefreshGpuCounters();
-            }
-
-            if (_gpuCounters == null || _gpuCounters.Length == 0)
-                return 0;
-
-            double total = 0;
-            foreach (var counter in _gpuCounters)
-            {
-                try
-                {
-                    total += counter.NextValue();
-                }
-                catch
-                {
-                    // 某些实例可能已失效，忽略
-                }
-            }
-
-            return Math.Min(total, 100);
-        }
-        catch
-        {
-            return 0;
-        }
-    }
-
-    private void RefreshGpuCounters()
-    {
-        try
-        {
-            DisposeGpuCounters();
-
-            var category = new PerformanceCounterCategory("GPU Engine");
-            var instances = category.GetInstanceNames();
-
-            // 只取包含 engtype_3D 的实例（3D 引擎最能反映 GPU 负载）
-            var engineInstances = instances
-                .Where(name => name.Contains("engtype_3D", StringComparison.OrdinalIgnoreCase))
-                .ToArray();
-
-            var counters = new List<PerformanceCounter>();
-            foreach (var instance in engineInstances)
-            {
-                try
-                {
-                    var pc = new PerformanceCounter("GPU Engine", "Utilization Percentage", instance);
-                    pc.NextValue(); // 预热
-                    counters.Add(pc);
-                }
-                catch
-                {
-                    // 忽略无效实例
-                }
-            }
-
-            _gpuCounters = counters.ToArray();
-            _lastGpuCounterRefresh = DateTime.Now;
-        }
-        catch
-        {
-            _gpuCounters = Array.Empty<PerformanceCounter>();
-            _lastGpuCounterRefresh = DateTime.Now;
-        }
-    }
-
-    private void DisposeGpuCounters()
-    {
-        if (_gpuCounters != null)
-        {
-            foreach (var c in _gpuCounters)
-            {
-                try { c.Dispose(); } catch { }
-            }
-            _gpuCounters = null;
-        }
-    }
+    public void Dispose() => StopMonitoring();
 
     [StructLayout(LayoutKind.Sequential)]
     private struct MEMORYSTATUSEX

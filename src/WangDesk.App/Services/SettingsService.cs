@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using WangDesk.App.Models;
 
 namespace WangDesk.App.Services;
@@ -40,7 +41,7 @@ public class SettingsService : ISettingsService
             if (File.Exists(_settingsPath))
             {
                 var json = File.ReadAllText(_settingsPath);
-                var loadedSettings = JsonSerializer.Deserialize<AppSettings>(json);
+                var loadedSettings = JsonSerializer.Deserialize(json, SettingsJsonContext.Default.AppSettings);
                 if (loadedSettings != null)
                 {
                     _settings = loadedSettings;
@@ -141,10 +142,7 @@ public class SettingsService : ISettingsService
     {
         try
         {
-            var json = JsonSerializer.Serialize(_settings, new JsonSerializerOptions
-            {
-                WriteIndented = true
-            });
+            var json = JsonSerializer.Serialize(_settings, SettingsJsonContext.Default.AppSettings);
             File.WriteAllText(_settingsPath, json);
             SettingsChanged?.Invoke(this, _settings);
         }
@@ -154,3 +152,7 @@ public class SettingsService : ISettingsService
         }
     }
 }
+
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(AppSettings))]
+internal partial class SettingsJsonContext : JsonSerializerContext;

@@ -8,20 +8,22 @@
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationIcon>assets\app.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
-    <InformationalVersion>1.0.0</InformationalVersion>
+    <Version>1.1.0</Version>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
+    <InformationalVersion>1.1.0</InformationalVersion>
     <Company>WangDesk</Company>
     <Product>WangDesk</Product>
   </PropertyGroup>
 
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
     <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
   </ItemGroup>
 
   <ItemGroup>
     <Resource Include="assets\\app.ico" />
+    <Resource Include="assets/app.png" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,4 +34,14 @@
     <Resource Remove="artifacts\\**\\*" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="../../tools/FrameBuilder/FrameBuilder.csproj"
+                      ReferenceOutputAssembly="false" OutputItemType="FrameBuilder" Private="false" />
+    <EmbeddedResource Include="$(IntermediateOutputPath)tray.frames" LogicalName="tray.frames" />
+  </ItemGroup>
+
+  <Target Name="BuildTrayFrames" BeforeTargets="PrepareResources" DependsOnTargets="ResolveProjectReferences"
+          Inputs="@(FrameBuilder)" Outputs="$(IntermediateOutputPath)tray.frames">
+    <Exec Command="dotnet &quot;@(FrameBuilder)&quot; &quot;$(IntermediateOutputPath)tray.frames&quot;" />
+  </Target>
 </Project>
