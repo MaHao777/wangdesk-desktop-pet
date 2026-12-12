@@ -39,6 +39,7 @@ public class PomodoroPopupWindow : IDisposable
     private bool _isClosing;
     private bool _isLoadingSettings;
     private bool _isSettingsView;
+    private bool? _displayedRunning;
     private DateTime _suppressAutoCloseUntil = DateTime.MinValue;
 
     public bool IsOpen => _popup.IsOpen && !_isClosing;
@@ -90,7 +91,7 @@ public class PomodoroPopupWindow : IDisposable
     private const double RingRadius = 101;
     private const double RingThickness = 9;
     private const double TimeTextHostHeight = RingRadius * 2;
-    private const double TimeTextScrollOffset = 5;
+    private const double TimeTextScrollOffset = 9;
     private const double TimeDigitWidth = 27;
     private const double TimeColonWidth = 12;
     private const double TimeGlyphBoxHeight = 68;
@@ -156,7 +157,7 @@ public class PomodoroPopupWindow : IDisposable
         _uiTimer?.Start();
         _closeTimer?.Start();
         UpdateDisplay();
-        PlayOpenAnimation();
+        PopupMotion.Open(_rootBorder!);
     }
 
     public void ShowAtBottomRight(double rightMargin = 16, double bottomMargin = 16)
@@ -186,65 +187,19 @@ public class PomodoroPopupWindow : IDisposable
         _uiTimer?.Start();
         _closeTimer?.Start();
         UpdateDisplay();
-        PlayOpenAnimation();
-    }
-
-    private void PlayOpenAnimation()
-    {
-        if (_rootBorder == null) return;
-
-        _rootBorder.Opacity = 0;
-        _rootBorder.RenderTransform = new TranslateTransform(0, 12);
-
-        var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-
-        var slideUp = new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(250))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-
-        _rootBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn);
-        ((TranslateTransform)_rootBorder.RenderTransform).BeginAnimation(TranslateTransform.YProperty, slideUp);
+        PopupMotion.Open(_rootBorder!);
     }
 
     public void Close()
     {
         if (_isClosing || !_popup.IsOpen) return;
         _isClosing = true;
-        PlayCloseAnimation();
-    }
-
-    private void PlayCloseAnimation()
-    {
-        if (_rootBorder == null)
+        PopupMotion.Close(_rootBorder!, () =>
         {
-            _popup.IsOpen = false;
-            return;
-        }
-
-        _rootBorder.RenderTransform ??= new TranslateTransform(0, 0);
-
-        var fadeOut = new DoubleAnimation(_rootBorder.Opacity, 0, TimeSpan.FromMilliseconds(150))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
-        };
-
-        var slideDown = new DoubleAnimation(0, 8, TimeSpan.FromMilliseconds(150))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
-        };
-
-        fadeOut.Completed += (s, e) =>
-        {
+            if (!_isClosing) return;
             _popup.IsOpen = false;
             _isClosing = false;
-        };
-
-        _rootBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut);
-        ((TranslateTransform)_rootBorder.RenderTransform).BeginAnimation(TranslateTransform.YProperty, slideDown);
+        });
     }
 
     private void StartCloseTimer()
@@ -307,10 +262,6 @@ public class PomodoroPopupWindow : IDisposable
         {
             Height = 40, Margin = new Thickness(0, 0, 0, 6)
         };
-        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
         _backButton = CreateIconButton("\uE76B", "返回", () =>
         {
             _isSettingsView = false;
@@ -320,7 +271,7 @@ public class PomodoroPopupWindow : IDisposable
             UpdateViewVisibility();
         });
         _backButton.Visibility = Visibility.Collapsed;
-        Grid.SetColumn(_backButton, 0);
+        _backButton.HorizontalAlignment = HorizontalAlignment.Left;
         headerGrid.Children.Add(_backButton);
 
         _todayFocusValueText = new TextBlock
@@ -333,13 +284,12 @@ public class PomodoroPopupWindow : IDisposable
         var identity = new StackPanel { Orientation = Orientation.Horizontal };
         identity.Children.Add(PopupTheme.AppIcon(36));
         identity.Children.Add(summary);
-        _todayFocusHeaderBorder = new Border { Child = identity };
+        _todayFocusHeaderBorder = new Border { Child = identity, HorizontalAlignment = HorizontalAlignment.Left };
         headerGrid.Children.Add(_todayFocusHeaderBorder);
 
         _headerTitle = new TextBlock
         {
             Text = "番茄钟设置",
-            Margin = new Thickness(0, 0, 32, 0),
             Foreground = PopupTheme.Text,
             FontSize = 16,
             FontWeight = FontWeights.Medium,
@@ -347,7 +297,6 @@ public class PomodoroPopupWindow : IDisposable
             HorizontalAlignment = HorizontalAlignment.Center,
             Visibility = Visibility.Collapsed
         };
-        Grid.SetColumn(_headerTitle, 1);
         headerGrid.Children.Add(_headerTitle);
 
         _openSettingsButton = CreateIconButton("\uE713", "番茄钟设置", () =>
@@ -359,7 +308,7 @@ public class PomodoroPopupWindow : IDisposable
             LoadSettings();
             UpdateViewVisibility();
         });
-        Grid.SetColumn(_openSettingsButton, 2);
+        _openSettingsButton.HorizontalAlignment = HorizontalAlignment.Right;
         headerGrid.Children.Add(_openSettingsButton);
 
         Grid.SetRow(headerGrid, 0);
@@ -367,7 +316,7 @@ public class PomodoroPopupWindow : IDisposable
 
         var contentHost = new Grid
         {
-            Height = PopupContentHeight
+            Height = PopupContentHeight, ClipToBounds = true
         };
         Grid.SetRow(contentHost, 1);
         rootGrid.Children.Add(contentHost);
@@ -867,7 +816,7 @@ public class PomodoroPopupWindow : IDisposable
                IsOpen='{TemplateBinding IsDropDownOpen}'
                Focusable='False'
                AllowsTransparency='True'
-               PopupAnimation='Fade'>
+               PopupAnimation='{DynamicResource {x:Static SystemParameters.ComboBoxPopupAnimationKey}}'>
             <Border Margin='0,4,0,0'
                     CornerRadius='8'
                     BorderThickness='1'
@@ -902,12 +851,12 @@ public class PomodoroPopupWindow : IDisposable
 
     private void UpdateViewVisibility()
     {
-        _mainPanel.Visibility = _isSettingsView ? Visibility.Collapsed : Visibility.Visible;
-        _settingsPanel.Visibility = _isSettingsView ? Visibility.Visible : Visibility.Collapsed;
-        _openSettingsButton.Visibility = _isSettingsView ? Visibility.Collapsed : Visibility.Visible;
-        _backButton.Visibility = _isSettingsView ? Visibility.Visible : Visibility.Collapsed;
-        _todayFocusHeaderBorder.Visibility = _isSettingsView ? Visibility.Collapsed : Visibility.Visible;
-        _headerTitle.Visibility = _isSettingsView ? Visibility.Visible : Visibility.Collapsed;
+        PopupMotion.Reveal(_mainPanel, !_isSettingsView, -18);
+        PopupMotion.Reveal(_settingsPanel, _isSettingsView, 18);
+        PopupMotion.Reveal(_openSettingsButton, !_isSettingsView, -6);
+        PopupMotion.Reveal(_todayFocusHeaderBorder, !_isSettingsView, -8);
+        PopupMotion.Reveal(_backButton, _isSettingsView, 6);
+        PopupMotion.Reveal(_headerTitle, _isSettingsView, 8);
     }
 
     private Slider CreateStyledSlider()
@@ -1440,7 +1389,7 @@ public class PomodoroPopupWindow : IDisposable
             nextSeconds = 0;
         }
 
-        if (string.IsNullOrEmpty(_displayedTimeText) || !_popup.IsOpen)
+        if (!PopupMotion.Enabled || !_mainPanel.IsVisible || string.IsNullOrEmpty(_displayedTimeText) || !_popup.IsOpen)
         {
             ApplyCenterTimeTextImmediately(normalizedText);
             return;
@@ -1470,8 +1419,8 @@ public class PomodoroPopupWindow : IDisposable
         for (var i = 0; i < _timeDigitSlots.Length; i++)
         {
             var slot = _timeDigitSlots[i];
-            if (slot.IsAnimating ||
-                slot.CurrentChar != expectedDigits[i] ||
+            if (slot.IsAnimating && slot.TargetChar == expectedDigits[i]) continue;
+            if (slot.CurrentChar != expectedDigits[i] ||
                 slot.CurrentText.Text != expectedDigits[i].ToString() ||
                 slot.CurrentText.Opacity < 0.98 ||
                 Math.Abs(slot.CurrentTransform.Y) > 0.01 ||
@@ -1586,7 +1535,7 @@ public class PomodoroPopupWindow : IDisposable
         slot.NextTransform.Y = TimeTextScrollOffset;
         slot.NextText.Opacity = 0;
 
-        var duration = TimeSpan.FromMilliseconds(130);
+        var duration = TimeSpan.FromMilliseconds(175);
         var easingOut = new CubicEase { EasingMode = EasingMode.EaseOut };
         var easingIn = new CubicEase { EasingMode = EasingMode.EaseIn };
 
@@ -1607,16 +1556,10 @@ public class PomodoroPopupWindow : IDisposable
             EasingFunction = easingOut
         };
 
-        nextMoveAnimation.Completed += (s, e) =>
+        nextMoveAnimation.Completed += (_, _) =>
         {
-            slot.CurrentText.Text = slot.TargetChar.ToString();
-            slot.CurrentTransform.Y = 0;
-            slot.CurrentText.Opacity = 1;
-            slot.NextText.Text = string.Empty;
-            slot.NextTransform.Y = TimeTextScrollOffset;
-            slot.NextText.Opacity = 0;
-            slot.CurrentChar = slot.TargetChar;
-            slot.IsAnimating = false;
+            if (slot.IsAnimating && slot.TargetChar == newValue)
+                SetDigitSlotTextImmediately(slot, newValue);
         };
 
         slot.CurrentTransform.BeginAnimation(TranslateTransform.YProperty, currentMoveAnimation);
@@ -1681,8 +1624,12 @@ public class PomodoroPopupWindow : IDisposable
         var isRunning = _reminderService.IsRunning;
         var isBreakMode = _reminderService.CurrentMode == PomodoroMode.Break;
 
-        _idleActionButtonsPanel.Visibility = isRunning ? Visibility.Collapsed : Visibility.Visible;
-        _stopCurrentButton.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
+        if (_displayedRunning != isRunning)
+        {
+            _displayedRunning = isRunning;
+            PopupMotion.Reveal(_idleActionButtonsPanel, !isRunning, 7, vertical: true);
+            PopupMotion.Reveal(_stopCurrentButton, isRunning, -7, vertical: true);
+        }
         _stopCurrentButton.Content = isBreakMode ? "结束休息" : "结束专注";
         _modeLabel.Text = isBreakMode ? (isRunning ? "休息中" : "休息时间") : (isRunning ? "专注中" : "专注时间");
         _modeLabel.Foreground = isBreakMode ? PopupTheme.Mint : PopupTheme.Cyan;

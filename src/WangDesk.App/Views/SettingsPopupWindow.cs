@@ -3,7 +3,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using System.Runtime.InteropServices;
 using WangDesk.App.Models;
@@ -102,7 +101,7 @@ public class SettingsPopupWindow : IDisposable
         _refreshTimer?.Start();
         LoadSettings();
         RefreshSystemStatus();
-        PlayOpenAnimation();
+        PopupMotion.Open(_rootBorder!);
     }
 
     public void ShowAtBottomRight(double rightMargin = 16, double bottomMargin = 16)
@@ -130,70 +129,19 @@ public class SettingsPopupWindow : IDisposable
 
         _closeTimer?.Start();
         _refreshTimer?.Start();
-        PlayOpenAnimation();
-    }
-
-    private void PlayOpenAnimation()
-    {
-        if (_rootBorder == null) return;
-
-        _rootBorder.Opacity = 0;
-        _rootBorder.RenderTransform = new TranslateTransform(0, 12);
-
-        var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-
-        var slideUp = new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(250))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-
-        _rootBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn);
-        ((TranslateTransform)_rootBorder.RenderTransform).BeginAnimation(TranslateTransform.YProperty, slideUp);
+        PopupMotion.Open(_rootBorder!);
     }
 
     public void Close()
     {
         if (_isClosing || !_popup.IsOpen) return;
         _isClosing = true;
-        PlayCloseAnimation();
-    }
-
-    /// <summary>
-    /// 关闭动画 - 渐渐向下消失
-    /// </summary>
-    private void PlayCloseAnimation()
-    {
-        if (_rootBorder == null)
+        PopupMotion.Close(_rootBorder!, () =>
         {
-            _popup.IsOpen = false;
-            return;
-        }
-
-        _rootBorder.RenderTransform ??= new TranslateTransform(0, 0);
-
-        // 透明度渐隐
-        var fadeOut = new DoubleAnimation(_rootBorder.Opacity, 0, TimeSpan.FromMilliseconds(200))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
-        };
-
-        // 向下滑出
-        var slideDown = new DoubleAnimation(0, 15, TimeSpan.FromMilliseconds(200))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
-        };
-
-        fadeOut.Completed += (s, e) =>
-        {
+            if (!_isClosing) return;
             _popup.IsOpen = false;
             _isClosing = false;
-        };
-
-        _rootBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut);
-        ((TranslateTransform)_rootBorder.RenderTransform).BeginAnimation(TranslateTransform.YProperty, slideDown);
+        });
     }
 
     private void StartCloseTimer()
@@ -298,7 +246,7 @@ public class SettingsPopupWindow : IDisposable
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Track" Property="Background" Value="#30B967"/>
-                            <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                            <Setter TargetName="Knob" Property="Margin" Value="18,2,2,2"/>
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Track" Property="Opacity" Value="0.85"/>
@@ -322,7 +270,6 @@ public class SettingsPopupWindow : IDisposable
         };
         stack.Children.Add(exit);
         _rootBorder.Child = stack;
-        _rootBorder.Loaded += (_, _) => RefreshSystemStatus();
         _popup.Child = _rootBorder;
     }
 
@@ -381,8 +328,7 @@ public class SettingsPopupWindow : IDisposable
             Height = 4,
             CornerRadius = new CornerRadius(2),
             Background = barColor,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Width = 0
+            RenderTransform = new ScaleTransform(0, 1)
         };
 
         var barGrid = new Grid();
@@ -501,34 +447,21 @@ public class SettingsPopupWindow : IDisposable
         if (_cpuValueText != null && _cpuBar != null)
         {
             _cpuValueText.Text = $"{metrics.CpuUsage:F0}%";
-            // 进度条宽度 = 父容器可用宽度 * 百分比
-            var parent = _cpuBar.Parent as Grid;
-            if (parent != null && parent.ActualWidth > 0)
-            {
-                _cpuBar.Width = parent.ActualWidth * Math.Min(metrics.CpuUsage, 100) / 100.0;
-            }
+            UpdateBar(_cpuBar, metrics.CpuUsage);
         }
 
         // 内存
         if (_memValueText != null && _memBar != null)
         {
             _memValueText.Text = $"{metrics.MemoryUsagePercent:F0}%  ·  {metrics.MemoryUsedGB:F1} / {metrics.MemoryTotalGB:F1} GB";
-            var parent = _memBar.Parent as Grid;
-            if (parent != null && parent.ActualWidth > 0)
-            {
-                _memBar.Width = parent.ActualWidth * Math.Min(metrics.MemoryUsagePercent, 100) / 100.0;
-            }
+            UpdateBar(_memBar, metrics.MemoryUsagePercent);
         }
 
         // GPU
         if (_gpuValueText != null && _gpuBar != null)
         {
             _gpuValueText.Text = $"{metrics.GpuUsage:F0}%";
-            var parent = _gpuBar.Parent as Grid;
-            if (parent != null && parent.ActualWidth > 0)
-            {
-                _gpuBar.Width = parent.ActualWidth * Math.Min(metrics.GpuUsage, 100) / 100.0;
-            }
+            UpdateBar(_gpuBar, metrics.GpuUsage);
         }
 
         // 网络
@@ -537,6 +470,16 @@ public class SettingsPopupWindow : IDisposable
 
         // 磁盘（保留第一个子元素标签，更新后面的）
         RenderDriveRows(storageToRender);
+    }
+
+    private static void UpdateBar(Border bar, double percent)
+    {
+        var scale = (ScaleTransform)bar.RenderTransform;
+        var fraction = Math.Clamp(percent / 100, 0, 1);
+        if (bar.IsVisible)
+            PopupMotion.Tween(scale, ScaleTransform.ScaleXProperty, fraction, 320);
+        else
+            scale.ScaleX = fraction;
     }
 
     private void RenderDriveRows(List<StorageInfo> storage)
@@ -572,7 +515,16 @@ public class SettingsPopupWindow : IDisposable
     private void OnAutoStartChanged(object sender, RoutedEventArgs e)
     {
         var settings = _settingsService.CurrentSettings;
-        settings.AutoStartEnabled = _autoStartCheckBox?.IsChecked ?? false;
+        var enabled = _autoStartCheckBox?.IsChecked ?? false;
+        if (PopupMotion.Enabled && _autoStartCheckBox is { IsLoaded: true } toggle &&
+            toggle.Template.FindName("Knob", toggle) is FrameworkElement knob)
+        {
+            // The template has already moved the knob. Preserve its previous screen position.
+            var move = knob.RenderTransform as TranslateTransform ?? new TranslateTransform();
+            knob.RenderTransform = move;
+            PopupMotion.Tween(move, TranslateTransform.XProperty, 0, 185, move.X + (enabled ? -16 : 16));
+        }
+        settings.AutoStartEnabled = enabled;
         _settingsService.SaveSettings();
         _autoStartService.SetAutoStart(settings.AutoStartEnabled);
     }

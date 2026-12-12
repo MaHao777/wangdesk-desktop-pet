@@ -3,7 +3,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using System.Runtime.InteropServices;
 
@@ -76,7 +75,7 @@ public class ReminderPopupWindow : IDisposable
         _popup.IsOpen = true;
         _closeTimer?.Start();
         _autoCloseTimer?.Start();
-        PlayOpenAnimation();
+        PopupMotion.Open(_rootBorder!);
     }
 
     public void ShowAtBottomRight(double rightMargin = 16, double bottomMargin = 16)
@@ -102,65 +101,19 @@ public class ReminderPopupWindow : IDisposable
 
         _closeTimer?.Start();
         _autoCloseTimer?.Start();
-        PlayOpenAnimation();
+        PopupMotion.Open(_rootBorder!);
     }
 
     public void Close()
     {
         if (_isClosing || !_popup.IsOpen) return;
         _isClosing = true;
-        PlayCloseAnimation();
-    }
-
-    private void PlayOpenAnimation()
-    {
-        if (_rootBorder == null) return;
-
-        _rootBorder.Opacity = 0;
-        _rootBorder.RenderTransform = new TranslateTransform(0, 15);
-
-        var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(250))
+        PopupMotion.Close(_rootBorder!, () =>
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-
-        var slideUp = new DoubleAnimation(15, 0, TimeSpan.FromMilliseconds(300))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-
-        _rootBorder.BeginAnimation(UIElement.OpacityProperty, fadeIn);
-        ((TranslateTransform)_rootBorder.RenderTransform).BeginAnimation(TranslateTransform.YProperty, slideUp);
-    }
-
-    private void PlayCloseAnimation()
-    {
-        if (_rootBorder == null)
-        {
-            _popup.IsOpen = false;
-            return;
-        }
-
-        _rootBorder.RenderTransform ??= new TranslateTransform(0, 0);
-
-        var fadeOut = new DoubleAnimation(_rootBorder.Opacity, 0, TimeSpan.FromMilliseconds(200))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
-        };
-
-        var slideDown = new DoubleAnimation(0, 10, TimeSpan.FromMilliseconds(200))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
-        };
-
-        fadeOut.Completed += (s, e) =>
-        {
+            if (!_isClosing) return;
             _popup.IsOpen = false;
             _isClosing = false;
-        };
-
-        _rootBorder.BeginAnimation(UIElement.OpacityProperty, fadeOut);
-        ((TranslateTransform)_rootBorder.RenderTransform).BeginAnimation(TranslateTransform.YProperty, slideDown);
+        });
     }
 
     private void StartCloseTimer()

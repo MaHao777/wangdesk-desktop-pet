@@ -62,18 +62,13 @@ internal static class PopupTheme
     private static readonly ControlTemplate ButtonTemplate = (ControlTemplate)XamlReader.Parse("""
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
-            <Grid>
+            <Grid x:Name="Face" RenderTransformOrigin="0.5,0.5">
                 <Border Background="{TemplateBinding Background}" CornerRadius="21"/>
-                <Border x:Name="Highlight" CornerRadius="21"/>
+                <Border x:Name="Highlight" CornerRadius="21" Background="White" Opacity="0"/>
+                <Border x:Name="Shade" CornerRadius="21" Background="Black" Opacity="0"/>
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Grid>
             <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Highlight" Property="Background" Value="#1CFFFFFF"/>
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter TargetName="Highlight" Property="Background" Value="#30000000"/>
-                </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter Property="Opacity" Value="0.45"/>
                 </Trigger>
@@ -81,7 +76,7 @@ internal static class PopupTheme
         </ControlTemplate>
         """);
 
-    public static Button ActionButton(string label, double width, bool primary = false) => new()
+    public static Button ActionButton(string label, double width, bool primary = false) => new MotionButton()
     {
         Content = label, Width = width, Height = 42,
         Background = primary ? Blue : Surface, Foreground = Text,
