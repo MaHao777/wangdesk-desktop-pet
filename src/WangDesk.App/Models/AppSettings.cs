@@ -10,6 +10,13 @@ public class AppSettings : INotifyPropertyChanged
 {
     public const string DefaultReminderSoundSelectionId = "builtin:asterisk";
 
+    private PetKind _pet;
+    public PetKind Pet
+    {
+        get => _pet;
+        set => SetProperty(ref _pet, Enum.IsDefined(value) ? value : PetKind.Teddy);
+    }
+
     private int _reminderIntervalMinutes = 45;
     private int _breakIntervalMinutes = 5;
     private bool _autoStartEnabled;

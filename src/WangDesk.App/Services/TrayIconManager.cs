@@ -47,6 +47,9 @@ public class TrayIconManager : IDisposable
     private ReminderPopupWindow? _reminderPopupWindow;
     private bool _isFlashing;
     private bool _showRedIcon;
+    private readonly Dictionary<int, Icon> _frames = new();
+    private readonly Stopwatch _frameClock = new();
+    private PetKind _activePet;
     private Icon? _normalIcon;
     private Icon? _redIcon;
     private readonly object _metricsLock = new();
@@ -87,7 +90,8 @@ public class TrayIconManager : IDisposable
         };
 
         _animationTimer = new System.Windows.Forms.Timer();
-        _animationTimer.Interval = 100;
+        _animationTimer.Interval = 30;
+        UpdateAnimation();
         _animationTimer.Tick += (s, e) => UpdateAnimation();
         _animationTimer.Start();
 
@@ -215,12 +219,7 @@ public class TrayIconManager : IDisposable
         _isFlashing = true;
         _showRedIcon = true;
         
-        if (_normalIcon == null)
-        {
-            _normalIcon = _notifyIcon?.Icon;
-            _redIcon = CreateRedIcon();
-        }
-        
+        _redIcon ??= CreateRedIcon();
         _alertFlashTimer?.Start();
     }
 
@@ -245,7 +244,7 @@ public class TrayIconManager : IDisposable
     private Icon CreateRedIcon()
     {
         var size = 256;
-        var bitmap = new System.Drawing.Bitmap(size, size);
+        using var bitmap = new System.Drawing.Bitmap(size, size);
         using var g = System.Drawing.Graphics.FromImage(bitmap);
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         g.Clear(System.Drawing.Color.Transparent);
@@ -263,7 +262,8 @@ public class TrayIconManager : IDisposable
         g.DrawString(text, font, whiteBrush, x, y);
         
         var hIcon = bitmap.GetHicon();
-        return Icon.FromHandle(hIcon);
+        try { return (Icon)Icon.FromHandle(hIcon).Clone(); }
+        finally { DestroyIcon(hIcon); }
     }
 
     private void OnBalloonTipClicked(object? sender, EventArgs e)
@@ -278,33 +278,29 @@ public class TrayIconManager : IDisposable
         var updateSw = Stopwatch.StartNew();
         _animationGenerator.CpuUsage = GetLatestMetricsSnapshot().CpuUsage;
 
-        var frame = _animationGenerator.GenerateNextFrame();
-        if (frame != null)
+        var elapsed = Math.Min(_frameClock.Elapsed.TotalSeconds, 0.1);
+        _frameClock.Restart();
+        int frame = PopupMotion.Enabled ? _animationGenerator.Advance(elapsed) : 16;
+        var pet = _settingsService.CurrentSettings.Pet;
+        if (pet != _activePet)
+        {
+            _activePet = pet;
+            ClearFrames();
+        }
+
+        if (!_frames.TryGetValue(frame, out var icon))
         {
             var convertSw = Stopwatch.StartNew();
-            var newIcon = ConvertDrawingImageToIcon(frame);
-            convertSw.Stop();
-            TrackPerf(
-                "ConvertDrawingImageToIcon",
-                convertSw.Elapsed.TotalMilliseconds,
-                ref _iconConvertPerfCount,
-                ref _iconConvertPerfTotalMs,
-                ref _iconConvertPerfMaxMs,
-                interval: 120,
-                slowThresholdMs: 8);
-            var oldIcon = _notifyIcon!.Icon;
-            _notifyIcon.Icon = newIcon;
-            
-            if (_normalIcon == null)
-            {
-                _normalIcon = newIcon;
-            }
-            
-            // 释放旧图标的 GDI 资源（但不释放 _normalIcon）
-            if (oldIcon != null && oldIcon != _normalIcon)
-            {
-                oldIcon.Dispose();
-            }
+            icon = ConvertDrawingImageToIcon(PetAnimationGenerator.Render(pet, frame, tray: true));
+            _frames.Add(frame, icon);
+            TrackPerf("ConvertDrawingImageToIcon", convertSw.Elapsed.TotalMilliseconds,
+                ref _iconConvertPerfCount, ref _iconConvertPerfTotalMs, ref _iconConvertPerfMaxMs,
+                interval: 120, slowThresholdMs: 8);
+        }
+        if (_notifyIcon!.Icon != icon)
+        {
+            _notifyIcon.Icon = icon;
+            _normalIcon = icon;
         }
 
         updateSw.Stop();
@@ -461,9 +457,11 @@ public class TrayIconManager : IDisposable
 
     private void OnSettingsChanged(object? sender, AppSettings settings)
     {
-        _reminderService.SetInterval(settings.ReminderIntervalMinutes);
-        _reminderService.SetBreakInterval(settings.BreakIntervalMinutes);
-        _autoStartService.SetAutoStart(settings.AutoStartEnabled);
+        // Setting an interval restarts a running session.
+        if (_reminderService.FocusIntervalMinutes != settings.ReminderIntervalMinutes)
+            _reminderService.SetInterval(settings.ReminderIntervalMinutes);
+        if (_reminderService.BreakIntervalMinutes != settings.BreakIntervalMinutes)
+            _reminderService.SetBreakInterval(settings.BreakIntervalMinutes);
     }
 
     private void ShutdownApplication()
@@ -543,6 +541,13 @@ public class TrayIconManager : IDisposable
         }
     }
 
+    private void ClearFrames()
+    {
+        _normalIcon = null;
+        foreach (var icon in _frames.Values) icon.Dispose();
+        _frames.Clear();
+    }
+
     public void Dispose()
     {
         _systemMonitor.MetricsUpdated -= OnMetricsUpdated;
@@ -557,8 +562,8 @@ public class TrayIconManager : IDisposable
         _alertFlashTimer?.Stop();
         _alertFlashTimer?.Dispose();
         _redIcon?.Dispose();
-        _normalIcon?.Dispose();
         _notifyIcon?.Dispose();
+        ClearFrames();
         _settingsWindow?.Close();
         _settingsPopupWindow?.Close();
         _pomodoroPopupWindow?.Close();

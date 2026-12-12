@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using System.Runtime.InteropServices;
+using WangDesk.App.Animations;
 using WangDesk.App.Models;
 using WangDesk.App.Services;
 
@@ -195,19 +196,42 @@ public class SettingsPopupWindow : IDisposable
         var stack = new StackPanel();
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
         header.Children.Add(PopupTheme.AppIcon(32));
-        header.Children.Add(new TextBlock
+        var change = PopupTheme.ActionButton("更换桌宠", 88);
+        change.Height = 32;
+        DockPanel.SetDock(change, Dock.Right);
+        header.Children.Add(change);
+        var title = new TextBlock
         {
             Text = "系统状态", FontSize = 18, FontWeight = FontWeights.SemiBold,
             Foreground = TextColor, Margin = new Thickness(10, 0, 0, 0),
             VerticalAlignment = VerticalAlignment.Center
-        });
+        };
+        header.Children.Add(title);
         stack.Children.Add(header);
+
+        var pages = new Grid { ClipToBounds = true };
+        stack.Children.Add(pages);
+        var status = new StackPanel();
+        pages.Children.Add(status);
+        var pets = BuildPetPicker();
+        pets.Visibility = Visibility.Collapsed;
+        pages.Children.Add(pets);
+        bool picking = false;
+        change.Click += (_, _) =>
+        {
+            pages.Height = pages.ActualHeight;
+            picking = !picking;
+            title.Text = picking ? "托盘桌宠" : "系统状态";
+            change.Content = picking ? "返回" : "更换桌宠";
+            PopupMotion.Reveal(status, !picking, -18);
+            PopupMotion.Reveal(pets, picking, 18);
+        };
 
         var metrics = new StackPanel();
         metrics.Children.Add(CreateMetricRow("CPU", out _cpuValueText, out _cpuBar, PopupTheme.Cyan));
         metrics.Children.Add(CreateMetricRow("内存", out _memValueText, out _memBar, PopupTheme.Mint));
         metrics.Children.Add(CreateMetricRow("GPU", out _gpuValueText, out _gpuBar, PopupTheme.Brush(0xB59BFF)));
-        stack.Children.Add(Group(metrics));
+        status.Children.Add(Group(metrics));
 
         var details = new StackPanel();
         details.Children.Add(SectionTitle("网络"));
@@ -227,7 +251,7 @@ public class SettingsPopupWindow : IDisposable
         {
             Content = _drivePanel, MaxHeight = 120, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         });
-        stack.Children.Add(Group(details));
+        status.Children.Add(Group(details));
 
         _autoStartCheckBox = new System.Windows.Controls.CheckBox
         {
@@ -257,7 +281,7 @@ public class SettingsPopupWindow : IDisposable
         };
         _autoStartCheckBox.Checked += OnAutoStartChanged;
         _autoStartCheckBox.Unchecked += OnAutoStartChanged;
-        stack.Children.Add(Group(_autoStartCheckBox));
+        status.Children.Add(Group(_autoStartCheckBox));
 
         var exit = PopupTheme.ActionButton("退出 WangDesk", 282);
         exit.Foreground = AccentColor;
@@ -268,9 +292,64 @@ public class SettingsPopupWindow : IDisposable
             Close();
             _shutdownAction();
         };
-        stack.Children.Add(exit);
+        status.Children.Add(exit);
         _rootBorder.Child = stack;
         _popup.Child = _rootBorder;
+    }
+
+    private FrameworkElement BuildPetPicker()
+    {
+        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var grid = new UniformGrid { Columns = 3, Rows = 2 };
+        panel.Children.Add(grid);
+        var buttons = new Dictionary<PetKind, System.Windows.Controls.Button>();
+        var caption = new TextBlock
+        {
+            HorizontalAlignment = HorizontalAlignment.Center, Foreground = PopupTheme.Secondary,
+            FontSize = 13, Margin = new Thickness(0, 16, 0, 0)
+        };
+        panel.Children.Add(caption);
+        void Refresh()
+        {
+            foreach (var (pet, button) in buttons)
+            {
+                bool selected = pet == _settingsService.CurrentSettings.Pet;
+                button.Background = selected ? PopupTheme.Blue : PopupTheme.Surface;
+                if (selected) caption.Text = $"当前桌宠 · {button.ToolTip}";
+            }
+        }
+
+        foreach (var (pet, name) in new[]
+        {
+            (PetKind.Teddy, "泰迪"), (PetKind.Shiba, "柴犬"), (PetKind.Beagle, "比格犬"),
+            (PetKind.Tabby, "橘猫"), (PetKind.Calico, "三花猫"), (PetKind.Siamese, "暹罗猫")
+        })
+        {
+            var button = PopupTheme.ActionButton(name, 86);
+            button.Height = 108;
+            button.Margin = new Thickness(4);
+            button.ToolTip = name;
+            System.Windows.Automation.AutomationProperties.SetName(button, name);
+            var content = new StackPanel();
+            content.Children.Add(new System.Windows.Controls.Image
+            {
+                Width = 68, Height = 68, Source = PetAnimationGenerator.Render(pet, 16)
+            });
+            content.Children.Add(new TextBlock { Text = name, HorizontalAlignment = HorizontalAlignment.Center });
+            button.Content = content;
+            button.Click += (_, _) =>
+            {
+                var settings = _settingsService.CurrentSettings;
+                if (settings.Pet == pet) return;
+                settings.Pet = pet;
+                Refresh();
+                _settingsService.SaveSettings();
+            };
+            buttons.Add(pet, button);
+            grid.Children.Add(button);
+        }
+        Refresh();
+        return panel;
     }
 
     private static Border Group(UIElement content) => new()

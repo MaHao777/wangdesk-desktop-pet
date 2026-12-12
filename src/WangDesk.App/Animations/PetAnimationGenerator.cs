@@ -1,282 +1,220 @@
-﻿using System.Windows;
+using System.Collections.Concurrent;
+using System.Windows;
 using System.Windows.Media;
-using System.Windows.Shapes;
+using WangDesk.App.Models;
+using Brush = System.Windows.Media.Brush;
+using Color = System.Windows.Media.Color;
+using Pen = System.Windows.Media.Pen;
+using Point = System.Windows.Point;
 
 namespace WangDesk.App.Animations;
 
-/// <summary>
-/// 宠物动画帧生成器
-/// </summary>
 public class PetAnimationGenerator
 {
-    private double _animationPhase; // 替换原有的 _frameIndex，使用连续相位
-    private double _cpuUsage;
-    private readonly Random _random = new();
+    // Two strides per loop so the tail completes three full swings.
+    public const int FrameCount = 144;
+    private double _cycle;
+    public double CpuUsage { get; set; }
 
-    // 配色方案
-    private readonly SolidColorBrush _furBrushLight;
-    private readonly SolidColorBrush _furBrushDark;
-    private readonly SolidColorBrush _eyeBrush;
-    private readonly SolidColorBrush _noseBrush;
-    private readonly SolidColorBrush _highlightBrush; // 眼睛高光
-    private readonly SolidColorBrush _tongueBrush;    // 舌头
-    private readonly global::System.Windows.Media.Pen _outlinePen;
-
-    public PetAnimationGenerator()
+    public int Advance(double elapsedSeconds)
     {
-        // 优化配色：暖色调更明显，看起来更像泰迪/贵宾
-        _furBrushLight = new SolidColorBrush(global::System.Windows.Media.Color.FromRgb(210, 140, 70)); // 亮部更金黄
-        _furBrushDark = new SolidColorBrush(global::System.Windows.Media.Color.FromRgb(140, 80, 40));   // 暗部更深沉
-        _eyeBrush = new SolidColorBrush(global::System.Windows.Media.Color.FromRgb(20, 20, 20));        //非纯黑，柔和一点
-        _noseBrush = new SolidColorBrush(global::System.Windows.Media.Color.FromRgb(40, 20, 10));
-        _highlightBrush = global::System.Windows.Media.Brushes.White;
-        _tongueBrush = new SolidColorBrush(global::System.Windows.Media.Color.FromRgb(255, 100, 120));
-        
-        _outlinePen = new global::System.Windows.Media.Pen(global::System.Windows.Media.Brushes.Transparent, 0);
-        
-        // 冻结笔刷以提高性能
-        _furBrushLight.Freeze();
-        _furBrushDark.Freeze();
-        _eyeBrush.Freeze();
-        _noseBrush.Freeze();
-        _highlightBrush.Freeze();
-        _tongueBrush.Freeze();
-        _outlinePen.Freeze();
+        // Preserve the old 0.2 .. 2.4 radians per 100 ms at any refresh rate.
+        _cycle = (_cycle + elapsedSeconds * (2 + 0.22 * Math.Clamp(CpuUsage, 0, 100))) % (4 * Math.PI);
+        return (int)Math.Round(_cycle * FrameCount / (4 * Math.PI)) % FrameCount;
     }
 
-    /// <summary>
-    /// CPU使用率 (0-100)
-    /// </summary>
-    public double CpuUsage
+    private static SolidColorBrush Ink(int rgb)
     {
-        get => _cpuUsage;
-        set => _cpuUsage = Math.Clamp(value, 0, 100);
+        var brush = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+        brush.Freeze();
+        return brush;
     }
 
-    /// <summary>
-    /// 生成下一帧宠物图标
-    /// </summary>
-    public DrawingImage GenerateNextFrame()
-    {
-        // CPU使用率直接映射到奔跑速度
-        // 0% CPU → 慢跑 (步长0.05)，100% CPU → 狂奔 (步长0.6)
-        double step = 0.05 + (CpuUsage / 100.0) * 0.55;
-        
-        _animationPhase += step;
-        
-        // 防止数值溢出
-        if (_animationPhase > 10000) _animationPhase -= 10000;
+    private static readonly Brush Cream = Ink(0xFFF3DB), Black = Ink(0x29202B), Pink = Ink(0xFF9392),
+        Cocoa = Ink(0xA55430), Apricot = Ink(0xF4A55D), Gold = Ink(0xFFBA53), Rust = Ink(0xD56A30),
+        Slate = Ink(0x64596E), Smoke = Ink(0x816B7B), Tan = Ink(0xDEBBA0), Sky = Ink(0x84E4FF),
+        Coral = Ink(0xFA5260), Mint = Ink(0x28BBAA);
 
-        var drawingGroup = new DrawingGroup();
-        DrawRunningTeddy(drawingGroup, _animationPhase);
-        return new DrawingImage(drawingGroup);
-    }
+    private static readonly ConcurrentDictionary<string, Geometry> Paths = new();
 
-    /// <summary>
-    /// 绘制蓬松圆球（模拟毛发 - 优化版）
-    /// </summary>
-    private void DrawFluffyBall(DrawingGroup group, double x, double y, double width, double height, global::System.Windows.Media.Brush brush)
+    private static void Shape(DrawingContext dc, Brush color, string path)
     {
-        // 1. 基础形状 (主体)
-        group.Children.Add(new GeometryDrawing(brush, null, 
-            new EllipseGeometry(new Rect(x, y, width, height))));
-        
-        // 2. 边缘修饰 (增加更多小圆，位置更随机自然，模拟毛茸茸感)
-        double r = width * 0.18; // 稍微调大一点边缘毛发
-        
-        // 定义8个方向的偏移系数，使毛发分布更圆润
-        var offsets = new (double dx, double dy)[] 
+        if (!Paths.TryGetValue(path, out var geometry))
         {
-            (0.1, 0), (0.9, 0),       // 左右偏上
-            (0, 0.4), (1, 0.4),       // 左右中部
-            (0.15, 0.8), (0.85, 0.8), // 左右偏下
-            (0.5, -0.1), (0.5, 0.9)   // 上下顶端
+            geometry = Geometry.Parse(path);
+            geometry.Freeze();
+            Paths.TryAdd(path, geometry);
+        }
+        dc.DrawGeometry(color, null, geometry);
+    }
+
+    private static void Oval(DrawingContext dc, Brush color, double x, double y, double rx, double ry)
+        => dc.DrawEllipse(color, null, new Point(x, y), rx, ry);
+
+    public static DrawingImage Render(PetKind kind, int frame, bool tray = false)
+    {
+        double cycle = frame * (4 * Math.PI / FrameCount);
+        double swing = Math.Sin(cycle);
+        var (fur, shade) = kind switch
+        {
+            PetKind.Shiba => (Apricot, Rust),
+            PetKind.Beagle => (Cream, Cocoa),
+            PetKind.Tabby => (Gold, Rust),
+            PetKind.Calico => (Cream, Slate),
+            PetKind.Siamese => (Tan, Slate),
+            _ => (Apricot, Cocoa)
         };
-
-        foreach (var (dx, dy) in offsets)
+        var group = new DrawingGroup();
+        using (var dc = group.Open())
         {
-             // 简单的内部计算替代之前的硬编码
-             double circleX = x + width * dx - r;
-             double circleY = y + height * dy - r;
-             group.Children.Add(new GeometryDrawing(brush, null, 
-                new EllipseGeometry(new Rect(circleX, circleY, r * 2, r * 2))));
+            // Fixed bounds keep WPF from rescaling each pose to its own silhouette.
+            dc.DrawRectangle(System.Windows.Media.Brushes.Transparent, null, new Rect(0, 0, 100, 100));
+            // At tray size the nose and tail already span almost the full width.
+            // Enlarge the mass between them while keeping the stride and pivots stable.
+            dc.PushTransform(new TranslateTransform(0, -(tray ? 3 : 5) * swing * swing));
+            dc.PushTransform(new RotateTransform(4 * swing, 50, 58));
+            Tail(dc, kind, fur, shade, cycle, tray);
+            if (tray) dc.PushTransform(new ScaleTransform(1.14, 1.19, 46, 64));
+            Leg(dc, 30, cycle + 0.8 * Math.PI, shade);
+            Leg(dc, 60, cycle, shade);
+
+            var saddle = kind is PetKind.Beagle or PetKind.Calico;
+            Shape(dc, saddle ? Slate : fur, "M18 64 Q18 48 37 48 L67 47 Q82 72 62 76 L38 78 Q18 79 18 64Z");
+            if (kind == PetKind.Beagle)
+                Shape(dc, fur, "M55 48 Q48 67 37 66 Q26 62 20 71 Q23 79 38 78 L62 76 Q82 72 67 47Z");
+            if (kind == PetKind.Calico)
+            {
+                Shape(dc, fur, "M37 48 Q40 62 29 64 Q23 64 20 71 Q23 79 38 78 L62 76 Q82 72 67 47Z");
+                Oval(dc, Apricot, 47, 57, 8, 8);
+            }
+            if (kind == PetKind.Tabby)
+                Shape(dc, Rust, "M30 49 Q34 69 38 48Z M42 48 Q45 63 49 48Z");
+            Leg(dc, 33, cycle - 0.2 * Math.PI, fur);
+            Leg(dc, 63, cycle + Math.PI, fur);
+            if (tray)
+            {
+                dc.Pop();
+                double anchorY = kind == PetKind.Beagle ? 58 : 24;
+                dc.PushTransform(new ScaleTransform(1.22, 1.22, 98, anchorY));
+            }
+            Shape(dc, kind is PetKind.Beagle or PetKind.Calico ? Mint : Coral,
+                "M50 44 Q51 63 75 65 L78 54 L56 39Z");
+            dc.PushTransform(new RotateTransform(-3 * swing, 67, 44));
+            if (kind is PetKind.Tabby or PetKind.Calico or PetKind.Siamese)
+                Cat(dc, kind, fur, shade);
+            else
+                Dog(dc, kind, fur, shade, cycle);
+            dc.Pop();
+            if (tray) dc.Pop();
+            dc.Pop();
+            dc.Pop();
+        }
+        var image = new DrawingImage(group);
+        image.Freeze();
+        return image;
+    }
+
+    private static void Leg(DrawingContext dc, double x, double phase, Brush color)
+    {
+        dc.PushTransform(new RotateTransform(40 * Math.Sin(phase), x, 67));
+        double y = 87 - 4 * Math.Max(0, -Math.Cos(phase));
+        var pen = new Pen(color, 12) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        dc.DrawLine(pen, new Point(x, 67), new Point(x, y));
+        Oval(dc, color, x + 2, y, 8, 6);
+        dc.Pop();
+    }
+
+    private static void Tail(DrawingContext dc, PetKind kind, Brush fur, Brush shade, double cycle, bool tray)
+    {
+        double inset = kind is PetKind.Teddy or PetKind.Shiba ? 0 : 4;
+        dc.PushTransform(new TranslateTransform(inset, tray && kind == PetKind.Teddy ? -6 : 0));
+        dc.PushTransform(new RotateTransform(12 * Math.Sin(1.5 * cycle), 26, 59));
+        switch (kind)
+        {
+            case PetKind.Teddy:
+                Oval(dc, Cocoa, 21, 52, 6, 10);
+                Shape(dc, fur, "M10 47 C2 40 9 31 15 33 C23 27 31 37 27 42 C31 52 17 57 10 47Z");
+                break;
+            case PetKind.Shiba:
+                Shape(dc, Cream, "M28 63 C-7 62 5 25 24 34 C37 40 28 54 20 47 Q14 41 16 50 L31 55Z");
+                break;
+            case PetKind.Beagle:
+                Shape(dc, Cocoa, "M31 53 Q14 50 13 34 L5 35 Q4 60 24 65Z");
+                Shape(dc, Cream, "M5 38 Q3 22 11 28 L15 38Z");
+                break;
+            default:
+                Shape(dc, kind == PetKind.Tabby ? fur : shade,
+                    "M29 53 C5 54 26 18 10 19 C3 20 8 29 7 39 Q4 66 27 64Z");
+                if (kind == PetKind.Tabby)
+                    Shape(dc, Rust, "M7 39 L17 39 L17 33 L7 33Z M8 27 Q4 17 13 19 Q17 20 17 27Z");
+                break;
+        }
+        dc.Pop();
+        dc.Pop();
+    }
+
+    private static void Dog(DrawingContext dc, PetKind kind, Brush fur, Brush shade, double cycle)
+    {
+        if (kind == PetKind.Teddy)
+        {
+            Shape(dc, fur, "M51 46 C40 41 41 26 50 23 C49 14 60 9 67 13 C74 6 86 12 86 19 C96 20 98 33 91 38 Q94 57 72 59 Q55 60 51 46Z");
+            dc.PushTransform(new RotateTransform(13 * Math.Sin(cycle - 0.5), 54, 26));
+            Shape(dc, shade, "M60 27 Q53 17 44 25 C39 24 32 30 34 36 C26 45 36 55 44 52 C51 56 59 49 57 43 Q64 36 60 27Z");
+            dc.Pop();
+        }
+        else
+        {
+            if (kind == PetKind.Shiba)
+            {
+                Shape(dc, shade, "M68 23 Q84 1 86 14 L88 32Z");
+                Shape(dc, fur, "M48 32 Q42 4 53 10 L72 24Z");
+                Shape(dc, Cocoa, "M52 29 L51 16 L64 25Z");
+            }
+            Oval(dc, kind == PetKind.Beagle ? Apricot : fur, 69, 39, 23, 21);
+            if (kind == PetKind.Beagle)
+            {
+                Shape(dc, Cream, "M77 19 Q89 24 92 40 L82 44Z");
+                dc.PushTransform(new RotateTransform(17 * Math.Sin(cycle - 0.5), 55, 27));
+                Shape(dc, shade, "M62 27 C52 15 42 30 32 37 C19 49 42 62 54 50 Q63 40 62 27Z");
+                dc.Pop();
+            }
+            else
+                Oval(dc, Cream, 72, 30, 4, 2.4);
+        }
+        Shape(dc, Cream, "M58 48 Q63 39 75 41 Q85 34 96 41 Q98 54 81 59 Q65 62 58 48Z");
+        Oval(dc, Pink, 84, 56 + Math.Sin(cycle * 2), 4, 6);
+        Shape(dc, Black, "M75 48 Q82 54 90 47 Q85 60 75 48Z");
+        Oval(dc, Black, 93, 41, 5, 4.2);
+        Eye(dc, 73, 38);
+    }
+
+    private static void Cat(DrawingContext dc, PetKind kind, Brush fur, Brush shade)
+    {
+        Shape(dc, shade, "M69 27 Q90 1 90 16 L90 38Z");
+        Shape(dc, fur, "M46 35 Q46 20 68 20 Q91 18 95 39 C102 64 44 69 44 44Z");
+        if (kind == PetKind.Calico)
+        {
+            Shape(dc, Apricot, "M71 20 Q90 19 95 39 Q78 41 71 20Z");
+            Shape(dc, Slate, "M44 44 Q45 20 68 20 Q69 41 44 44Z");
+        }
+        if (kind == PetKind.Siamese)
+            Shape(dc, Smoke, "M60 39 Q62 25 77 32 Q90 24 95 39 Q98 54 79 56 Q61 55 60 39Z");
+        if (kind == PetKind.Tabby)
+            Shape(dc, Rust, "M66 20 Q70 38 74 20Z M78 21 Q80 33 84 24Z M44 38 L57 41 L44 45Z");
+        Shape(dc, kind == PetKind.Tabby ? fur : shade, "M48 35 Q38 1 51 11 L68 25Z");
+        Shape(dc, Pink, "M51 30 L48 16 L61 25Z");
+        Oval(dc, Cream, 81, 49, 12, 8);
+        Shape(dc, Black, "M77 45 Q81 43 85 45 L81 50Z M74 49 Q78 52 81 48 Q85 52 89 49 Q86 55 81 51 Q76 55 74 49Z");
+        foreach (int x in new[] { 69, 89 })
+        {
+            if (kind == PetKind.Siamese) Oval(dc, Sky, x, 39, 5.6, 6);
+            Eye(dc, x, 39);
         }
     }
-    
-    /// <summary>
-    /// 绘制光滑椭圆（用于头部、耳朵等不需要毛发突起的部位）
-    /// </summary>
-    private void DrawSmoothBall(DrawingGroup group, double x, double y, double width, double height, global::System.Windows.Media.Brush brush)
+
+    private static void Eye(DrawingContext dc, int x, int y)
     {
-        group.Children.Add(new GeometryDrawing(brush, null, 
-            new EllipseGeometry(new Rect(x, y, width, height))));
-    }
-
-    // 增加一个辅助方法绘制简单的圆
-    private void DrawCircle(DrawingGroup group, global::System.Windows.Media.Brush brush, double cx, double cy, double r)
-    {
-        group.Children.Add(new GeometryDrawing(brush, null, new EllipseGeometry(new global::System.Windows.Point(cx, cy), r, r)));
-    }
-
-    private void DrawRunningTeddy(DrawingGroup group, double phase)
-    {
-        double centerX = 50;
-        double centerY = 48;
-        
-        // 奔跑动作参数
-        double runCycle = phase * 4.0;
-        
-        double bounce = Math.Abs(Math.Sin(runCycle)) * 5;
-        double tilt = Math.Sin(runCycle) * 5;
-
-        var bodyTransform = new RotateTransform(tilt, centerX, centerY);
-
-        // 1. 关键连接点
-        global::System.Windows.Point hipRaw = new(centerX - 16, centerY + 10 - bounce);
-        global::System.Windows.Point shoulderRaw = new(centerX + 16, centerY + 10 - bounce);
-        global::System.Windows.Point neckRaw = new(centerX + 20, centerY - 8 - bounce);
-        global::System.Windows.Point tailRaw = new(centerX - 20, centerY - 2 - bounce);
-
-        // 2. 变换坐标
-        global::System.Windows.Point hipPos = bodyTransform.Transform(hipRaw);
-        global::System.Windows.Point shoulderPos = bodyTransform.Transform(shoulderRaw);
-        global::System.Windows.Point headPos = bodyTransform.Transform(neckRaw);
-        global::System.Windows.Point tailPos = bodyTransform.Transform(tailRaw);
-
-        // 3. 腿部角度 (对侧运动)
-        double legRange = 35;
-        double frontLegL = Math.Sin(runCycle) * legRange;
-        double frontLegR = Math.Sin(runCycle + Math.PI) * legRange;
-        double backLegL = Math.Sin(runCycle + Math.PI * 0.8) * legRange;
-        double backLegR = Math.Sin(runCycle - Math.PI * 0.2) * legRange;
-
-        // --- 绘制层级：远→近 ---
-
-        // 远端腿 (深色区分远近)
-        DrawLeg(group, new global::System.Windows.Point(hipPos.X - 3, hipPos.Y), backLegL, _furBrushDark);
-        DrawLeg(group, new global::System.Windows.Point(shoulderPos.X - 3, shoulderPos.Y), frontLegL, _furBrushDark);
-
-        // 尾巴（根部贴身体左边缘，向上延伸并摆动）
-        double tailSwing = Math.Sin(phase * 6.0) * 25; // 摆动角度±25°
-        double tailBaseX = tailPos.X;
-        double tailBaseY = tailPos.Y;
-        var tailGeom = new EllipseGeometry(new Rect(tailBaseX - 5, tailBaseY - 16, 10, 18));
-        tailGeom.Transform = new RotateTransform(tailSwing, tailBaseX, tailBaseY); // 以根部为支点
-        group.Children.Add(new GeometryDrawing(_furBrushDark, null, tailGeom));
-
-        // 身体 (旋转的椭圆，上下窄一些)
-        var bodyGeom = new EllipseGeometry(new Rect(centerX - 20, centerY - 4 - bounce, 48, 26));
-        bodyGeom.Transform = bodyTransform;
-        group.Children.Add(new GeometryDrawing(_furBrushLight, null, bodyGeom));
-
-        // 近端腿 (亮色)
-        DrawLeg(group, new global::System.Windows.Point(hipPos.X + 3, hipPos.Y), backLegR, _furBrushLight);
-        DrawLeg(group, new global::System.Windows.Point(shoulderPos.X + 3, shoulderPos.Y), frontLegR, _furBrushLight);
-
-        // --- 侧脸头部（减小偏移，紧贴身体）---
-        double headDrawX = headPos.X; 
-        double headDrawY = headPos.Y - 8;
-        DrawRunningSideHead(group, headDrawX, headDrawY, runCycle);
-    }
-
-    private void DrawLeg(DrawingGroup group, global::System.Windows.Point joint, double angle, global::System.Windows.Media.Brush brush)
-    {
-        double legWidth = 9;  // 腿加粗一点
-        double legLength = 16;
-
-        var groupTransform = new TransformGroup();
-        groupTransform.Children.Add(new RotateTransform(angle, joint.X, joint.Y));
-
-        // 腿部几何体
-        var legGeom = new RectangleGeometry(new Rect(joint.X - legWidth / 2, joint.Y, legWidth, legLength), 4, 4);
-        legGeom.Transform = groupTransform;
-        group.Children.Add(new GeometryDrawing(brush, null, legGeom));
-
-        // 脚掌
-        var pawGeom = new EllipseGeometry(new Rect(joint.X - 5, joint.Y + legLength - 3, 10, 8));
-        pawGeom.Transform = groupTransform;
-        group.Children.Add(new GeometryDrawing(brush, null, pawGeom));
-        
-        // 覆盖关节处，看起来更圆滑
-        group.Children.Add(new GeometryDrawing(brush, null, new EllipseGeometry(joint, legWidth/2, legWidth/2)));
-    }
-
-    /// <summary>
-    /// 绘制奔跑中的侧脸头部（面朝右）
-    /// </summary>
-    private void DrawRunningSideHead(DrawingGroup group, double hx, double hy, double runCycle)
-    {
-        // 耳朵向后下方四十五度飘动
-        double earSway = Math.Sin(runCycle * 1.2) * 4;
-        // 耳朵固定端在头顶
-        double earBaseX = hx - 4;
-        double earBaseY = hy - 12;
-        // 尖端向左下方延伸（后下45°）
-        double earTipX = earBaseX - 12 - earSway;
-        double earTipY = earBaseY + 12 + earSway;  // 向下延伸
-
-        // --- 头部主体（先画，作为底层）---
-        DrawSmoothBall(group, hx - 10, hy - 18, 28, 32, _furBrushLight);
-
-        // --- 耳朵（后画，覆盖在头上层）---
-        // 用一个倾斜的椭圆：中心在根部和尖端之间
-        double earCX = (earBaseX + earTipX) / 2;
-        double earCY = (earBaseY + earTipY) / 2;
-        double earLen = 20;
-        double earWid = 10;
-        // 计算倾斜角度（从根部指向尖端）
-        double earAngle = Math.Atan2(earTipY - earBaseY, earTipX - earBaseX) * 180 / Math.PI;
-        var earGeom = new EllipseGeometry(new global::System.Windows.Point(earCX, earCY), earLen / 2, earWid / 2);
-        earGeom.Transform = new RotateTransform(earAngle, earCX, earCY);
-        group.Children.Add(new GeometryDrawing(_furBrushDark, null, earGeom));
-
-        // --- 口鼻部 (明显向右突出，用深色底 + 亮色面形成立体感) ---
-        // 口鼻深色底（轮廓）
-        DrawSmoothBall(group, hx + 12, hy - 6, 20, 16, _furBrushDark);
-        // 口鼻亮色面（覆盖上半部分）
-        DrawSmoothBall(group, hx + 13, hy - 7, 18, 12, _furBrushLight);
-
-        // --- 面部细节 ---
-        // 眼睛 (侧面只看到一只，偏右)
-        DrawCircle(group, _eyeBrush, hx + 6, hy - 6, 2.8);
-        DrawCircle(group, _highlightBrush, hx + 5.2, hy - 7.2, 0.9); // 高光
-
-        // 鼻子 (在口鼻最前端)
-        DrawCircle(group, _noseBrush, hx + 22, hy - 1, 2.5);
-
-        // 嘴巴线 (用一个细长深色椭圆模拟)
-        group.Children.Add(new GeometryDrawing(_noseBrush, null,
-            new EllipseGeometry(new Rect(hx + 14, hy + 2, 8, 1.5))));
-
-        // 舌头 (从嘴巴下方伸出)
-        double tongueFlap = Math.Sin(runCycle * 0.8) * 1.5; // 舌头随跑步轻微颤动
-        group.Children.Add(new GeometryDrawing(_tongueBrush, null,
-            new EllipseGeometry(new Rect(hx + 16, hy + 3 + tongueFlap, 5, 7))));
-    }
-
-    private void DrawFaceFeatures(DrawingGroup group, double faceCenterX, double faceCenterY, bool isRunning = false)
-    {
-        // 眼睛 (适当间距，加高光)
-        double eyeY = faceCenterY - 3;
-        double eyeSpacing = 7; // 眼距缩小，更集中可爱
-        
-        // 左眼
-        DrawCircle(group, _eyeBrush, faceCenterX - eyeSpacing, eyeY, 3.0);
-        DrawCircle(group, _highlightBrush, faceCenterX - eyeSpacing - 0.8, eyeY - 1.2, 1.0);
-
-        // 右眼
-        DrawCircle(group, _eyeBrush, faceCenterX + eyeSpacing, eyeY, 3.0);
-        DrawCircle(group, _highlightBrush, faceCenterX + eyeSpacing - 0.8, eyeY - 1.2, 1.0);
-
-        // 鼻子 (椭圆，紧凑)
-        group.Children.Add(new GeometryDrawing(_noseBrush, null, 
-            new EllipseGeometry(new Rect(faceCenterX - 3.5, faceCenterY + 4, 7, 5))));
-
-        // 奔跑时吐舌头
-        if (isRunning)
-        {
-            group.Children.Add(new GeometryDrawing(_tongueBrush, null, 
-                new EllipseGeometry(new Rect(faceCenterX - 2, faceCenterY + 8, 5, 7))));
-        }
+        Oval(dc, Black, x, y, 4, 4.8);
+        Oval(dc, Cream, x + 1, y - 1.6, 1.5, 1.5);
     }
 }
