@@ -186,9 +186,9 @@ public class TrayIconManager : IDisposable
         _reminderPopupWindow?.Close();
         _reminderPopupWindow = completedMode == PomodoroMode.Focus
             ? new ReminderPopupWindow(
-                "时间到啦！",
-                "点击知道了后开始休息",
-                "知道了",
+                "专注完成",
+                "放松一下，让眼睛歇一会儿。",
+                "开始休息",
                 () =>
                 {
                     ReminderSoundPlayer.Stop();

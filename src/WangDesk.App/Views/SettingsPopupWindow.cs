@@ -4,18 +4,14 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
-using System.Windows.Shapes;
 using System.Windows.Threading;
 using System.Runtime.InteropServices;
 using WangDesk.App.Models;
 using WangDesk.App.Services;
 
 using Brushes = System.Windows.Media.Brushes;
-using Color = System.Windows.Media.Color;
 using Cursors = System.Windows.Input.Cursors;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
-using Orientation = System.Windows.Controls.Orientation;
 
 namespace WangDesk.App.Views;
 
@@ -48,13 +44,9 @@ public class SettingsPopupWindow : IDisposable
     private StackPanel? _drivePanel;
     private static List<StorageInfo> _lastStorageSnapshot = new();
 
-    private static readonly SolidColorBrush AccentColor = new(Color.FromRgb(239, 89, 80));
-    private static readonly SolidColorBrush AccentHoverColor = new(Color.FromRgb(255, 110, 100));
-    private static readonly SolidColorBrush AccentPressedColor = new(Color.FromRgb(200, 70, 60));
-    private static readonly SolidColorBrush BgColor = new(Color.FromRgb(40, 40, 45));
-    private static readonly SolidColorBrush BgLightColor = new(Color.FromRgb(55, 55, 60));
-    private static readonly SolidColorBrush TextColor = new(Color.FromRgb(220, 220, 225));
-    private static readonly SolidColorBrush SubTextColor = new(Color.FromRgb(150, 150, 155));
+    private static readonly SolidColorBrush AccentColor = PopupTheme.Brush(0xFF8986);
+    private static readonly SolidColorBrush TextColor = PopupTheme.Text;
+    private static readonly SolidColorBrush SubTextColor = PopupTheme.Secondary;
     private const int VkLButton = 0x01;
     private const int VkRButton = 0x02;
 
@@ -251,209 +243,107 @@ public class SettingsPopupWindow : IDisposable
 
     private void InitializeComponent()
     {
-        _rootBorder = new Border
-        {
-            Background = BgColor,
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(16, 14, 16, 14),
-            BorderBrush = BgLightColor,
-            BorderThickness = new Thickness(1),
-            Width = 250,
-            Effect = new DropShadowEffect
-            {
-                Color = Colors.Black,
-                BlurRadius = 25,
-                ShadowDepth = 4,
-                Opacity = 0.55
-            }
-        };
-
+        _rootBorder = PopupTheme.Panel();
         var stack = new StackPanel();
-
-        // ===== 系统状态标题 =====
-        var statusTitle = new TextBlock
+        var header = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
+        header.Children.Add(PopupTheme.AppIcon(32));
+        header.Children.Add(new TextBlock
         {
-            Text = "📊  系统状态",
-            Foreground = TextColor,
-            FontSize = 15,
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(2, 0, 0, 10)
-        };
-        stack.Children.Add(statusTitle);
+            Text = "系统状态", FontSize = 18, FontWeight = FontWeights.SemiBold,
+            Foreground = TextColor, Margin = new Thickness(10, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        stack.Children.Add(header);
 
-        // CPU
-        stack.Children.Add(CreateMetricRow("CPU", out _cpuValueText, out _cpuBar, AccentColor));
+        var metrics = new StackPanel();
+        metrics.Children.Add(CreateMetricRow("CPU", out _cpuValueText, out _cpuBar, PopupTheme.Cyan));
+        metrics.Children.Add(CreateMetricRow("内存", out _memValueText, out _memBar, PopupTheme.Mint));
+        metrics.Children.Add(CreateMetricRow("GPU", out _gpuValueText, out _gpuBar, PopupTheme.Brush(0xB59BFF)));
+        stack.Children.Add(Group(metrics));
 
-        // 内存
-        stack.Children.Add(CreateMetricRow("内存", out _memValueText, out _memBar,
-            new SolidColorBrush(Color.FromRgb(80, 180, 239))));
-
-        // GPU
-        stack.Children.Add(CreateMetricRow("GPU", out _gpuValueText, out _gpuBar,
-            new SolidColorBrush(Color.FromRgb(160, 120, 240))));
-
-        // 网络
-        var netPanel = new StackPanel
-        {
-            Margin = new Thickness(0, 6, 0, 2)
-        };
-        var netLabel = new TextBlock
-        {
-            Text = "🌐  网络",
-            Foreground = SubTextColor,
-            FontSize = 11,
-            Margin = new Thickness(2, 0, 0, 4)
-        };
-        netPanel.Children.Add(netLabel);
-
-        var netRow = new Grid { Margin = new Thickness(2, 0, 2, 0) };
-        netRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        netRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-        _netUpText = new TextBlock
-        {
-            Text = "↑ 0 B/s",
-            Foreground = new SolidColorBrush(Color.FromRgb(130, 200, 130)),
-            FontSize = 11.5,
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
-        Grid.SetColumn(_netUpText, 0);
-        netRow.Children.Add(_netUpText);
-
+        var details = new StackPanel();
+        details.Children.Add(SectionTitle("网络"));
+        var network = new Grid();
+        _netUpText = new TextBlock { Foreground = PopupTheme.Mint, FontSize = 13 };
         _netDownText = new TextBlock
         {
-            Text = "↓ 0 B/s",
-            Foreground = new SolidColorBrush(Color.FromRgb(130, 170, 230)),
-            FontSize = 11.5,
-            HorizontalAlignment = HorizontalAlignment.Right
+            Foreground = PopupTheme.Cyan, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Right
         };
-        Grid.SetColumn(_netDownText, 1);
-        netRow.Children.Add(_netDownText);
-
-        netPanel.Children.Add(netRow);
-        stack.Children.Add(netPanel);
-
-        // 磁盘
-        _drivePanel = new StackPanel
+        network.Children.Add(_netUpText);
+        network.Children.Add(_netDownText);
+        details.Children.Add(network);
+        details.Children.Add(new Border { Height = 1, Background = PopupTheme.Track, Margin = new Thickness(0, 12, 0, 10) });
+        _drivePanel = new StackPanel();
+        _drivePanel.Children.Add(SectionTitle("磁盘"));
+        details.Children.Add(new ScrollViewer
         {
-            Margin = new Thickness(0, 6, 0, 0)
-        };
-        var driveLabel = new TextBlock
-        {
-            Text = "💾  磁盘",
-            Foreground = SubTextColor,
-            FontSize = 11,
-            Margin = new Thickness(2, 0, 0, 4)
-        };
-        _drivePanel.Children.Add(driveLabel);
-        stack.Children.Add(_drivePanel);
-
-        // 分隔线
-        stack.Children.Add(CreateSeparator(8));
-
-        // ===== 设置标题 =====
-        var settingsTitle = new TextBlock
-        {
-            Text = "⚙  设置",
-            Foreground = TextColor,
-            FontSize = 15,
-            FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(2, 0, 0, 8)
-        };
-        stack.Children.Add(settingsTitle);
-
-        // 开机自启
-        var autoStartPanel = new Border
-        {
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 8, 10, 8),
-            Margin = new Thickness(0, 0, 0, 4),
-            Background = Brushes.Transparent,
-            Cursor = Cursors.Hand
-        };
-
-        var autoStartGrid = new Grid();
-        autoStartGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        autoStartGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var autoStartLabel = new TextBlock
-        {
-            Text = "🚀  开机自启",
-            Foreground = TextColor,
-            FontSize = 13,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        Grid.SetColumn(autoStartLabel, 0);
-        autoStartGrid.Children.Add(autoStartLabel);
+            Content = _drivePanel, MaxHeight = 120, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        });
+        stack.Children.Add(Group(details));
 
         _autoStartCheckBox = new System.Windows.Controls.CheckBox
         {
-            VerticalAlignment = VerticalAlignment.Center
+            Content = "开机自启", Foreground = TextColor, FontSize = 14, Cursor = Cursors.Hand,
+            Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+                <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="CheckBox">
+                    <Grid Background="Transparent">
+                        <ContentPresenter VerticalAlignment="Center"/>
+                        <Border x:Name="Track" Width="40" Height="24" HorizontalAlignment="Right"
+                                CornerRadius="12" Background="#596173">
+                            <Ellipse x:Name="Knob" Width="20" Height="20" Fill="White"
+                                     Margin="2" HorizontalAlignment="Left"/>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Track" Property="Background" Value="#30B967"/>
+                            <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Track" Property="Opacity" Value="0.85"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+                """)
         };
         _autoStartCheckBox.Checked += OnAutoStartChanged;
         _autoStartCheckBox.Unchecked += OnAutoStartChanged;
-        Grid.SetColumn(_autoStartCheckBox, 1);
-        autoStartGrid.Children.Add(_autoStartCheckBox);
+        stack.Children.Add(Group(_autoStartCheckBox));
 
-        autoStartPanel.Child = autoStartGrid;
-
-        // 悬停效果
-        autoStartPanel.MouseEnter += (s, e) => autoStartPanel.Background = BgLightColor;
-        autoStartPanel.MouseLeave += (s, e) => autoStartPanel.Background = Brushes.Transparent;
-        autoStartPanel.MouseLeftButtonUp += (s, e) =>
-        {
-            _autoStartCheckBox.IsChecked = !_autoStartCheckBox.IsChecked;
-        };
-
-        stack.Children.Add(autoStartPanel);
-
-        // 分隔线
-        stack.Children.Add(CreateSeparator(2));
-
-        // 退出按钮
-        var exitPanel = new Border
-        {
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(10, 8, 10, 8),
-            Margin = new Thickness(0, 4, 0, 0),
-            Background = Brushes.Transparent,
-            Cursor = Cursors.Hand
-        };
-
-        var exitText = new TextBlock
-        {
-            Text = "🚪  退出",
-            Foreground = AccentColor,
-            FontSize = 13,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        exitPanel.Child = exitText;
-
-        exitPanel.MouseEnter += (s, e) =>
-        {
-            exitPanel.Background = new SolidColorBrush(Color.FromRgb(60, 45, 45));
-        };
-        exitPanel.MouseLeave += (s, e) => exitPanel.Background = Brushes.Transparent;
-        exitPanel.MouseLeftButtonUp += (s, e) =>
+        var exit = PopupTheme.ActionButton("退出 WangDesk", 282);
+        exit.Foreground = AccentColor;
+        exit.Background = Brushes.Transparent;
+        exit.Height = 32;
+        exit.Click += (_, _) =>
         {
             Close();
             _shutdownAction();
         };
-
-        stack.Children.Add(exitPanel);
-
+        stack.Children.Add(exit);
         _rootBorder.Child = stack;
+        _rootBorder.Loaded += (_, _) => RefreshSystemStatus();
         _popup.Child = _rootBorder;
     }
 
-    /// <summary>
-    /// 创建带进度条的指标行（CPU / 内存）
-    /// </summary>
+    private static Border Group(UIElement content) => new()
+    {
+        Background = PopupTheme.Surface, CornerRadius = new CornerRadius(16),
+        Padding = new Thickness(14, 11, 14, 11), Margin = new Thickness(0, 0, 0, 10),
+        Child = content
+    };
+
+    private static TextBlock SectionTitle(string title) => new()
+    {
+        Text = title, Foreground = TextColor, FontWeight = FontWeights.Medium,
+        FontSize = 13, Margin = new Thickness(0, 0, 0, 4)
+    };
+
     private static StackPanel CreateMetricRow(string label, out TextBlock valueText, out Border progressBar, SolidColorBrush barColor)
     {
-        var panel = new StackPanel { Margin = new Thickness(0, 4, 0, 2) };
+        var panel = new StackPanel { Margin = new Thickness(0, 5, 0, 6) };
 
-        var headerRow = new Grid { Margin = new Thickness(2, 0, 2, 3) };
+        var headerRow = new Grid { Margin = new Thickness(0, 0, 0, 5) };
         headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -461,7 +351,7 @@ public class SettingsPopupWindow : IDisposable
         {
             Text = label,
             Foreground = SubTextColor,
-            FontSize = 11
+            FontSize = 13
         };
         Grid.SetColumn(labelText, 0);
         headerRow.Children.Add(labelText);
@@ -470,7 +360,7 @@ public class SettingsPopupWindow : IDisposable
         {
             Text = "0%",
             Foreground = TextColor,
-            FontSize = 11,
+            FontSize = 13,
             FontWeight = FontWeights.Medium
         };
         Grid.SetColumn(valueText, 1);
@@ -482,8 +372,7 @@ public class SettingsPopupWindow : IDisposable
         {
             Height = 4,
             CornerRadius = new CornerRadius(2),
-            Background = new SolidColorBrush(Color.FromRgb(60, 60, 65)),
-            Margin = new Thickness(2, 0, 2, 0)
+            Background = PopupTheme.Track
         };
 
         // 进度条填充
@@ -496,7 +385,7 @@ public class SettingsPopupWindow : IDisposable
             Width = 0
         };
 
-        var barGrid = new Grid { Margin = new Thickness(2, 0, 2, 0) };
+        var barGrid = new Grid();
         barGrid.Children.Add(barBg);
         barGrid.Children.Add(progressBar);
         panel.Children.Add(barGrid);
@@ -518,7 +407,7 @@ public class SettingsPopupWindow : IDisposable
         {
             Text = drive.DriveLetter,
             Foreground = SubTextColor,
-            FontSize = 11,
+            FontSize = 13,
             Width = 22
         };
         Grid.SetColumn(driveLabel, 0);
@@ -529,8 +418,7 @@ public class SettingsPopupWindow : IDisposable
         {
             Height = 3,
             CornerRadius = new CornerRadius(1.5),
-            Background = new SolidColorBrush(Color.FromRgb(60, 60, 65)),
-            Margin = new Thickness(4, 0, 8, 0),
+            Background = PopupTheme.Track,
             VerticalAlignment = VerticalAlignment.Center
         };
         var miniBar = new Border
@@ -538,8 +426,8 @@ public class SettingsPopupWindow : IDisposable
             Height = 3,
             CornerRadius = new CornerRadius(1.5),
             Background = drive.UsagePercent > 85
-                ? new SolidColorBrush(Color.FromRgb(239, 89, 80))
-                : new SolidColorBrush(Color.FromRgb(180, 140, 80)),
+                ? AccentColor
+                : PopupTheme.Brush(0xFFBF68),
             HorizontalAlignment = HorizontalAlignment.Left
         };
         var miniBarGrid = new Grid
@@ -560,9 +448,9 @@ public class SettingsPopupWindow : IDisposable
 
         var infoText = new TextBlock
         {
-            Text = $"{drive.UsagePercent:F0}%  {drive.AvailableGB:F0}G可用",
+            Text = $"{drive.UsagePercent:F0}%  {drive.AvailableGB:F0} GB 可用",
             Foreground = SubTextColor,
-            FontSize = 10
+            FontSize = 12
         };
         Grid.SetColumn(infoText, 2);
         row.Children.Add(infoText);
@@ -570,19 +458,6 @@ public class SettingsPopupWindow : IDisposable
         return row;
     }
 
-    private static Border CreateSeparator(double verticalMargin = 2)
-    {
-        return new Border
-        {
-            Height = 1,
-            Background = BgLightColor,
-            Margin = new Thickness(0, verticalMargin, 0, verticalMargin)
-        };
-    }
-
-    /// <summary>
-    /// 启动系统状态刷新定时器
-    /// </summary>
     private void StartRefreshTimer()
     {
         _refreshTimer = new DispatcherTimer
@@ -637,7 +512,7 @@ public class SettingsPopupWindow : IDisposable
         // 内存
         if (_memValueText != null && _memBar != null)
         {
-            _memValueText.Text = $"{metrics.MemoryUsagePercent:F0}%  ({metrics.MemoryUsedGB:F1}/{metrics.MemoryTotalGB:F1}GB)";
+            _memValueText.Text = $"{metrics.MemoryUsagePercent:F0}%  ·  {metrics.MemoryUsedGB:F1} / {metrics.MemoryTotalGB:F1} GB";
             var parent = _memBar.Parent as Grid;
             if (parent != null && parent.ActualWidth > 0)
             {
@@ -657,8 +532,8 @@ public class SettingsPopupWindow : IDisposable
         }
 
         // 网络
-        if (_netUpText != null) _netUpText.Text = $"↑ {metrics.NetworkSent}";
-        if (_netDownText != null) _netDownText.Text = $"↓ {metrics.NetworkReceived}";
+        if (_netUpText != null) _netUpText.Text = $"↑  {metrics.NetworkSent}";
+        if (_netDownText != null) _netDownText.Text = $"↓  {metrics.NetworkReceived}";
 
         // 磁盘（保留第一个子元素标签，更新后面的）
         RenderDriveRows(storageToRender);

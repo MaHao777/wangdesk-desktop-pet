@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -8,7 +8,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using WangDesk.App.Models;
@@ -55,21 +54,10 @@ public class PomodoroPopupWindow : IDisposable
         public bool IsAnimating { get; set; }
     }
 
-    private sealed class ActionButtonParts
-    {
-        public Grid Host { get; init; } = null!;
-        public Grid Content { get; init; } = null!;
-        public Border ShadowChrome { get; init; } = null!;
-        public Border Chrome { get; init; } = null!;
-        public TextBlock Label { get; init; } = null!;
-    }
-
     private readonly TimeDigitSlot[] _timeDigitSlots = new TimeDigitSlot[4];
     private string _displayedTimeText = string.Empty;
     private int? _displayedTimeSeconds;
-    private TextBlock _todayFocusLabelText = null!;
     private TextBlock _todayFocusValueText = null!;
-    private TextBlock _todayFocusHintText = null!;
     private ShapePath _progressPath = null!;
     private Slider _focusIntervalSlider = null!;
     private TextBlock _focusIntervalValueLabel = null!;
@@ -83,47 +71,32 @@ public class PomodoroPopupWindow : IDisposable
     private WpfButton _addCustomSoundButton = null!;
     private WpfButton _removeCustomSoundButton = null!;
     private StackPanel _idleActionButtonsPanel = null!;
-    private ActionButtonParts _startFocusButton = null!;
-    private ActionButtonParts _startBreakButton = null!;
-    private ActionButtonParts _stopCurrentButton = null!;
+    private WpfButton _stopCurrentButton = null!;
+    private TextBlock _modeLabel = null!;
+    private TextBlock _settingsHint = null!;
+    private static readonly LinearGradientBrush FocusRing = new(
+        PopupTheme.Cyan.Color, PopupTheme.Brush(0x527AFF).Color, 60);
+    private static readonly LinearGradientBrush BreakRing = new(
+        PopupTheme.Mint.Color, PopupTheme.Brush(0x22A9BB).Color, 60);
     private Grid _mainPanel = null!;
     private Grid _settingsPanel = null!;
-    private Border _openSettingsButton = null!;
-    private Border _backButton = null!;
-    private Grid _timerCanvasHost = null!;
+    private WpfButton _openSettingsButton = null!;
+    private WpfButton _backButton = null!;
     private Border _todayFocusHeaderBorder = null!;
-    private ScaleTransform _todayFocusValueScaleTransform = null!;
     private TextBlock _headerTitle = null!;
     private string? _lastValidSoundSelectionId;
 
-    private const double CanvasSize = 170;
-    private const double RingRadius = 65;
-    private const double RingThickness = 6;
+    private const double CanvasSize = 222;
+    private const double RingRadius = 101;
+    private const double RingThickness = 9;
     private const double TimeTextHostHeight = RingRadius * 2;
     private const double TimeTextScrollOffset = 5;
-    private const double TimeDigitWidth = 26;
+    private const double TimeDigitWidth = 27;
     private const double TimeColonWidth = 12;
-    private const double TimeGlyphBoxHeight = 62;
-    private const double TimeTextVerticalOffset = -9;
-    private const double DefaultInteractiveScale = 1.0;
-    private const double ActionButtonHeight = 40;
-    private const double ActionButtonFontSize = 14;
-    private const double ActionButtonHoverScale = 1.04;
-    private const double ActionButtonPressedScale = 0.98;
-    private const double IconButtonHoverScale = 1.10;
-    private const double IconButtonPressedScale = 0.96;
-    private const double TimerHoverScale = 1.02;
-    private const double PopupContentHeight = 228;
+    private const double TimeGlyphBoxHeight = 68;
+    private const double TimeTextVerticalOffset = -12;
+    private const double PopupContentHeight = 292;
     private const double SliderThumbDiameter = 16;
-    private const int HoverAnimationDurationMs = 160;
-    private const int LeaveAnimationDurationMs = 120;
-    private const int PressAnimationDurationMs = 80;
-
-    private static readonly SolidColorBrush TomatoColor = new(System.Windows.Media.Color.FromRgb(239, 89, 80));
-    private static readonly SolidColorBrush TomatoDarkColor = new(System.Windows.Media.Color.FromRgb(200, 70, 60));
-    private static readonly SolidColorBrush BreakColor = new(System.Windows.Media.Color.FromRgb(112, 196, 144));
-    private static readonly SolidColorBrush BgColor = new(System.Windows.Media.Color.FromRgb(40, 40, 45));
-    private static readonly SolidColorBrush BgLightColor = new(System.Windows.Media.Color.FromRgb(55, 55, 60));
     private const int VkLButton = 0x01;
     private const int VkRButton = 0x02;
 
@@ -171,7 +144,6 @@ public class PomodoroPopupWindow : IDisposable
         _isClosing = false;
         _isSettingsView = false;
         UpdateViewVisibility();
-        ResetInteractiveScaleStates();
         LoadSettings();
         ResetOutsideClickState();
         StartAutoCloseGracePeriod();
@@ -193,7 +165,6 @@ public class PomodoroPopupWindow : IDisposable
         _isClosing = false;
         _isSettingsView = false;
         UpdateViewVisibility();
-        ResetInteractiveScaleStates();
         LoadSettings();
         ResetOutsideClickState();
         StartAutoCloseGracePeriod();
@@ -326,22 +297,7 @@ public class PomodoroPopupWindow : IDisposable
 
     private void InitializeComponent()
     {
-        _rootBorder = new Border
-        {
-            Background = BgColor,
-            CornerRadius = new CornerRadius(16),
-            Padding = new Thickness(20),
-            BorderBrush = BgLightColor,
-            BorderThickness = new Thickness(1),
-            Width = 280,
-            Effect = new DropShadowEffect
-            {
-                Color = Colors.Black,
-                BlurRadius = 30,
-                ShadowDepth = 5,
-                Opacity = 0.6
-            }
-        };
+        _rootBorder = PopupTheme.Panel();
 
         var rootGrid = new Grid();
         rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -349,13 +305,13 @@ public class PomodoroPopupWindow : IDisposable
 
         var headerGrid = new Grid
         {
-            Margin = new Thickness(0, 0, 0, 6)
+            Height = 40, Margin = new Thickness(0, 0, 0, 6)
         };
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        _backButton = CreateIconButton("←", () =>
+        _backButton = CreateIconButton("\uE76B", "返回", () =>
         {
             _isSettingsView = false;
             _mouseHasEntered = false;
@@ -369,72 +325,23 @@ public class PomodoroPopupWindow : IDisposable
 
         _todayFocusValueText = new TextBlock
         {
-            Text = "00:00",
-            Foreground = Brushes.White,
-            FontSize = 14,
-            FontWeight = FontWeights.SemiBold,
-            VerticalAlignment = VerticalAlignment.Center
+            Foreground = PopupTheme.Text, FontSize = 15, FontWeight = FontWeights.SemiBold
         };
-        _todayFocusValueScaleTransform = new ScaleTransform(1, 1);
-        _todayFocusValueText.RenderTransform = _todayFocusValueScaleTransform;
-        _todayFocusValueText.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
-        _todayFocusValueText.MouseEnter += (s, e) => AnimateTodayFocusHeader(hovered: true);
-        _todayFocusValueText.MouseLeave += (s, e) => AnimateTodayFocusHeader(hovered: false);
-
-        _todayFocusLabelText = new TextBlock
-        {
-            Text = "今日已专注",
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(176, 176, 182)),
-            FontSize = 12,
-            Margin = new Thickness(0, 0, 8, 0),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-
-        var todayFocusSummaryRow = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
-        todayFocusSummaryRow.Children.Add(_todayFocusLabelText);
-        todayFocusSummaryRow.Children.Add(_todayFocusValueText);
-
-        _todayFocusHintText = new TextBlock
-        {
-            Text = "Patience is key in life",
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(168, 169, 176)),
-            FontSize = 11,
-            Margin = new Thickness(0, 3, 0, 0),
-            Opacity = 0,
-            MaxHeight = 0,
-            Visibility = Visibility.Collapsed
-        };
-
-        var todayFocusStatsPanel = new StackPanel
-        {
-            Orientation = Orientation.Vertical,
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
-        todayFocusStatsPanel.Children.Add(todayFocusSummaryRow);
-        todayFocusStatsPanel.Children.Add(_todayFocusHintText);
-
-        _todayFocusHeaderBorder = new Border
-        {
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromArgb(230, 36, 37, 46)),
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(10, 6, 10, 6),
-            Margin = new Thickness(-20, -20, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Visibility = Visibility.Visible,
-            Child = todayFocusStatsPanel
-        };
-        Grid.SetColumn(_todayFocusHeaderBorder, 0);
+        var summary = new StackPanel { Margin = new Thickness(10, 0, 0, 0) };
+        summary.Children.Add(new TextBlock { Text = "今日专注", Foreground = PopupTheme.Secondary, FontSize = 12 });
+        summary.Children.Add(_todayFocusValueText);
+        var identity = new StackPanel { Orientation = Orientation.Horizontal };
+        identity.Children.Add(PopupTheme.AppIcon(36));
+        identity.Children.Add(summary);
+        _todayFocusHeaderBorder = new Border { Child = identity };
         headerGrid.Children.Add(_todayFocusHeaderBorder);
 
         _headerTitle = new TextBlock
         {
-            Text = "番茄设置",
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(190, 190, 195)),
-            FontSize = 13,
+            Text = "番茄钟设置",
+            Margin = new Thickness(0, 0, 32, 0),
+            Foreground = PopupTheme.Text,
+            FontSize = 16,
             FontWeight = FontWeights.Medium,
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -443,7 +350,7 @@ public class PomodoroPopupWindow : IDisposable
         Grid.SetColumn(_headerTitle, 1);
         headerGrid.Children.Add(_headerTitle);
 
-        _openSettingsButton = CreateIconButton("⚙", () =>
+        _openSettingsButton = CreateIconButton("\uE713", "番茄钟设置", () =>
         {
             _isSettingsView = true;
             _mouseHasEntered = false;
@@ -452,7 +359,6 @@ public class PomodoroPopupWindow : IDisposable
             LoadSettings();
             UpdateViewVisibility();
         });
-        _openSettingsButton.Margin = new Thickness(0, -20, -20, 0);
         Grid.SetColumn(_openSettingsButton, 2);
         headerGrid.Children.Add(_openSettingsButton);
 
@@ -495,54 +401,23 @@ public class PomodoroPopupWindow : IDisposable
 
         var center = CanvasSize / 2;
 
-        var glowRing = new Ellipse
-        {
-            Width = (RingRadius + 20) * 2,
-            Height = (RingRadius + 20) * 2,
-            Fill = new RadialGradientBrush
-            {
-                Center = new System.Windows.Point(0.5, 0.5),
-                GradientStops = new GradientStopCollection
-                {
-                    new(System.Windows.Media.Color.FromRgb(239, 89, 80), 0.7),
-                    new(System.Windows.Media.Color.FromRgb(40, 40, 45), 1.0)
-                }
-            },
-            Opacity = 0.3
-        };
-        Canvas.SetLeft(glowRing, center - RingRadius - 20);
-        Canvas.SetTop(glowRing, center - RingRadius - 20);
-        canvas.Children.Add(glowRing);
-
-        var outerRing = new Ellipse
-        {
-            Width = (RingRadius + 12) * 2,
-            Height = (RingRadius + 12) * 2,
-            Stroke = BgLightColor,
-            StrokeThickness = 1,
-            Fill = Brushes.Transparent
-        };
-        Canvas.SetLeft(outerRing, center - RingRadius - 12);
-        Canvas.SetTop(outerRing, center - RingRadius - 12);
-        canvas.Children.Add(outerRing);
-
         var backgroundRing = new Ellipse
         {
-            Width = RingRadius * 2,
-            Height = RingRadius * 2,
-            Stroke = new SolidColorBrush(System.Windows.Media.Color.FromRgb(60, 60, 65)),
+            Width = RingRadius * 2 + RingThickness,
+            Height = RingRadius * 2 + RingThickness,
+            Stroke = PopupTheme.Surface,
             StrokeThickness = RingThickness,
             Fill = Brushes.Transparent
         };
-        Canvas.SetLeft(backgroundRing, center - RingRadius);
-        Canvas.SetTop(backgroundRing, center - RingRadius);
+        Canvas.SetLeft(backgroundRing, center - RingRadius - RingThickness / 2);
+        Canvas.SetTop(backgroundRing, center - RingRadius - RingThickness / 2);
         canvas.Children.Add(backgroundRing);
 
         AddTicks(canvas);
 
         _progressPath = new ShapePath
         {
-            Stroke = TomatoColor,
+            Stroke = FocusRing,
             StrokeThickness = RingThickness,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round
@@ -580,19 +455,17 @@ public class PomodoroPopupWindow : IDisposable
         Canvas.SetTop(timeTextHost, center - (TimeTextHostHeight / 2) + TimeTextVerticalOffset);
         canvas.Children.Add(timeTextHost);
 
-        _timerCanvasHost = new Grid
+        _modeLabel = new TextBlock
         {
-            Width = CanvasSize,
-            Height = CanvasSize,
-            Background = Brushes.Transparent,
-            Margin = new Thickness(0, 4, 0, 12),
-            HorizontalAlignment = HorizontalAlignment.Center
+            Width = CanvasSize, TextAlignment = TextAlignment.Center,
+            FontSize = 13, FontWeight = FontWeights.Medium
         };
-        ConfigureHoverScaleInteractions(_timerCanvasHost, TimerHoverScale);
-        _timerCanvasHost.Children.Add(canvas);
+        Canvas.SetTop(_modeLabel, center + 27);
+        canvas.Children.Add(_modeLabel);
 
-        Grid.SetRow(_timerCanvasHost, 0);
-        grid.Children.Add(_timerCanvasHost);
+        canvas.Margin = new Thickness(0, 4, 0, 12);
+        Grid.SetRow(canvas, 0);
+        grid.Children.Add(canvas);
 
         var actionButtonsHost = new Grid
         {
@@ -605,35 +478,19 @@ public class PomodoroPopupWindow : IDisposable
             HorizontalAlignment = HorizontalAlignment.Center
         };
 
-        _startFocusButton = CreateActionButton("开始专注", 104);
-        _startFocusButton.Host.Margin = new Thickness(0, 0, 10, 0);
-        ConfigureActionButtonInteractions(
-            _startFocusButton,
-            () => GetButtonBaseColor(isRunning: false, isBreakMode: false),
-            () => GetButtonHoverColor(isRunning: false, isBreakMode: false),
-            () => GetButtonPressedColor(isRunning: false, isBreakMode: false),
-            OnStartFocusClick);
-        _idleActionButtonsPanel.Children.Add(_startFocusButton.Host);
+        var focus = PopupTheme.ActionButton("开始专注", 136, primary: true);
+        focus.Margin = new Thickness(0, 0, 10, 0);
+        focus.Click += (_, _) => OnStartFocusClick();
+        _idleActionButtonsPanel.Children.Add(focus);
 
-        _startBreakButton = CreateActionButton("开始休息", 104);
-        ConfigureActionButtonInteractions(
-            _startBreakButton,
-            () => GetButtonBaseColor(isRunning: false, isBreakMode: true),
-            () => GetButtonHoverColor(isRunning: false, isBreakMode: true),
-            () => GetButtonPressedColor(isRunning: false, isBreakMode: true),
-            OnStartBreakClick);
-        _idleActionButtonsPanel.Children.Add(_startBreakButton.Host);
+        var rest = PopupTheme.ActionButton("开始休息", 136);
+        rest.Click += (_, _) => OnStartBreakClick();
+        _idleActionButtonsPanel.Children.Add(rest);
 
-        _stopCurrentButton = CreateActionButton("结束专注", 140);
-        ConfigureActionButtonInteractions(
-            _stopCurrentButton,
-            () => GetButtonBaseColor(isRunning: true, isBreakMode: _reminderService.CurrentMode == PomodoroMode.Break),
-            () => GetButtonHoverColor(isRunning: true, isBreakMode: _reminderService.CurrentMode == PomodoroMode.Break),
-            () => GetButtonPressedColor(isRunning: true, isBreakMode: _reminderService.CurrentMode == PomodoroMode.Break),
-            OnStopCurrentClick);
-
+        _stopCurrentButton = PopupTheme.ActionButton("结束专注", 168);
+        _stopCurrentButton.Click += (_, _) => OnStopCurrentClick();
         actionButtonsHost.Children.Add(_idleActionButtonsPanel);
-        actionButtonsHost.Children.Add(_stopCurrentButton.Host);
+        actionButtonsHost.Children.Add(_stopCurrentButton);
         Grid.SetRow(actionButtonsHost, 1);
         grid.Children.Add(actionButtonsHost);
 
@@ -664,7 +521,7 @@ public class PomodoroPopupWindow : IDisposable
             out _focusIntervalDecreaseButton,
             out _focusIntervalIncreaseButton,
             out _focusIntervalValueLabel);
-        focusIntervalPanel.Margin = new Thickness(0, 0, 0, 10);
+        focusIntervalPanel.Margin = new Thickness(0, 12, 0, 32);
         Grid.SetRow(focusIntervalPanel, 1);
         grid.Children.Add(focusIntervalPanel);
 
@@ -677,7 +534,7 @@ public class PomodoroPopupWindow : IDisposable
             out _breakIntervalDecreaseButton,
             out _breakIntervalIncreaseButton,
             out _breakIntervalValueLabel);
-        breakIntervalPanel.Margin = new Thickness(0, 0, 0, 14);
+        breakIntervalPanel.Margin = new Thickness(0, 0, 0, 26);
         Grid.SetRow(breakIntervalPanel, 2);
         grid.Children.Add(breakIntervalPanel);
 
@@ -690,7 +547,7 @@ public class PomodoroPopupWindow : IDisposable
         var soundLabel = new TextBlock
         {
             Text = "提醒音效",
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(180, 180, 180)),
+            Foreground = PopupTheme.Text,
             Width = 72,
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 13
@@ -714,22 +571,22 @@ public class PomodoroPopupWindow : IDisposable
         _addCustomSoundButton.Click += OnAddCustomSoundClick;
         soundActionPanel.Children.Add(_addCustomSoundButton);
 
-        _removeCustomSoundButton = CreateSoundActionButton("删除当前自定义");
+        _removeCustomSoundButton = CreateSoundActionButton("删除所选音频");
         _removeCustomSoundButton.Click += OnRemoveCurrentCustomSoundClick;
         soundActionPanel.Children.Add(_removeCustomSoundButton);
 
         Grid.SetRow(soundActionPanel, 4);
         grid.Children.Add(soundActionPanel);
 
-        var hintText = new TextBlock
+        _settingsHint = new TextBlock
         {
             Text = "计时进行中不可修改时长",
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(130, 130, 135)),
+            Foreground = PopupTheme.Secondary,
             FontSize = 11,
             HorizontalAlignment = HorizontalAlignment.Center
         };
-        Grid.SetRow(hintText, 5);
-        grid.Children.Add(hintText);
+        Grid.SetRow(_settingsHint, 5);
+        grid.Children.Add(_settingsHint);
 
         return grid;
     }
@@ -748,22 +605,22 @@ public class PomodoroPopupWindow : IDisposable
         {
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(54) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(72) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
 
         var label = new TextBlock
         {
             Text = labelText,
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(180, 180, 180)),
+            Foreground = PopupTheme.Text,
             VerticalAlignment = VerticalAlignment.Center,
             FontSize = 13
         };
         Grid.SetColumn(label, 0);
         row.Children.Add(label);
 
-        decreaseButton = CreateDurationAdjustButton("-");
+        decreaseButton = CreateDurationAdjustButton("−");
         decreaseButton.Click += decreaseClickHandler;
         Grid.SetColumn(decreaseButton, 1);
         row.Children.Add(decreaseButton);
@@ -850,8 +707,8 @@ public class PomodoroPopupWindow : IDisposable
         {
             Text = ":",
             Foreground = Brushes.White,
-            FontSize = 36,
-            FontWeight = FontWeights.Bold,
+            FontSize = 48,
+            FontWeight = FontWeights.Medium,
             FontFamily = new System.Windows.Media.FontFamily("Segoe UI"),
             Width = TimeColonWidth,
             Height = TimeGlyphBoxHeight,
@@ -870,8 +727,8 @@ public class PomodoroPopupWindow : IDisposable
         var text = new TextBlock
         {
             Foreground = Brushes.White,
-            FontSize = 36,
-            FontWeight = FontWeights.Bold,
+            FontSize = 48,
+            FontWeight = FontWeights.Medium,
             FontFamily = new System.Windows.Media.FontFamily("Segoe UI"),
             Width = TimeDigitWidth,
             Height = TimeGlyphBoxHeight,
@@ -885,405 +742,44 @@ public class PomodoroPopupWindow : IDisposable
         return text;
     }
 
-    private static Border CreateIconButton(string icon, Action onClick)
+    private static WpfButton CreateIconButton(string icon, string description, Action onClick)
     {
-        var text = new TextBlock
-        {
-            Text = icon,
-            Foreground = Brushes.White,
-            FontSize = 15,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
-
-        var button = new Border
-        {
-            Width = 28,
-            Height = 28,
-            CornerRadius = new CornerRadius(14),
-            Background = Brushes.Transparent,
-            Cursor = Cursors.Hand,
-            RenderTransform = new ScaleTransform(DefaultInteractiveScale, DefaultInteractiveScale),
-            RenderTransformOrigin = new System.Windows.Point(0.5, 0.5),
-            Child = text
-        };
-
-        button.MouseEnter += (s, e) =>
-        {
-            button.Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(62, 62, 70));
-        };
-        button.MouseLeave += (s, e) =>
-        {
-            button.Background = Brushes.Transparent;
-        };
-        button.MouseLeftButtonUp += (s, e) => onClick();
-        ConfigureHoverScaleInteractions(
-            button,
-            IconButtonHoverScale,
-            pressedScale: IconButtonPressedScale);
-
+        var button = PopupTheme.ActionButton(icon, 32);
+        button.Height = 32;
+        button.FontSize = 16;
+        button.FontWeight = FontWeights.Normal;
+        button.FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+        button.ToolTip = description;
+        System.Windows.Automation.AutomationProperties.SetName(button, description);
+        button.Click += (_, _) => onClick();
         return button;
     }
 
     private static WpfButton CreateSoundActionButton(string text)
     {
-        var button = new WpfButton
-        {
-            Content = text,
-            Height = 30,
-            MinWidth = 102,
-            Padding = new Thickness(14, 3, 14, 3),
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(68, 68, 76)),
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 244, 247)),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(96, 96, 108)),
-            BorderThickness = new Thickness(1),
-            Cursor = Cursors.Hand,
-            FontSize = 12,
-            FontWeight = FontWeights.Medium,
-            Focusable = false,
-            IsTabStop = false
-        };
-
-        var templateXaml = """
-<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
-                 xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-                 TargetType='Button'>
-    <Border x:Name='Chrome'
-            CornerRadius='10'
-            Background='{TemplateBinding Background}'
-            BorderBrush='{TemplateBinding BorderBrush}'
-            BorderThickness='{TemplateBinding BorderThickness}'
-            SnapsToDevicePixels='True'>
-        <ContentPresenter Margin='{TemplateBinding Padding}'
-                          HorizontalAlignment='Center'
-                          VerticalAlignment='Center'
-                          RecognizesAccessKey='True'
-                          TextElement.Foreground='{TemplateBinding Foreground}' />
-    </Border>
-    <ControlTemplate.Triggers>
-        <Trigger Property='IsMouseOver' Value='True'>
-            <Setter TargetName='Chrome' Property='Background' Value='#5B5B65'/>
-            <Setter TargetName='Chrome' Property='BorderBrush' Value='#EF8278'/>
-        </Trigger>
-        <Trigger Property='IsPressed' Value='True'>
-            <Setter TargetName='Chrome' Property='Background' Value='#4C4C55'/>
-            <Setter TargetName='Chrome' Property='BorderBrush' Value='#D47269'/>
-        </Trigger>
-        <Trigger Property='IsEnabled' Value='False'>
-            <Setter TargetName='Chrome' Property='Opacity' Value='0.5'/>
-        </Trigger>
-    </ControlTemplate.Triggers>
-</ControlTemplate>
-""";
-
-        button.Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(templateXaml);
+        var button = PopupTheme.ActionButton(text, 136);
+        button.Height = 34;
+        button.FontSize = 13;
         return button;
     }
 
     private static WpfButton CreateDurationAdjustButton(string text)
     {
-        var button = new WpfButton
-        {
-            Content = text,
-            Width = 24,
-            Height = 24,
-            Padding = new Thickness(0),
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(62, 62, 71)),
-            Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(242, 242, 245)),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(92, 92, 102)),
-            BorderThickness = new Thickness(1),
-            Cursor = Cursors.Hand,
-            FontSize = 13,
-            FontWeight = FontWeights.Bold,
-            VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Focusable = false,
-            IsTabStop = false
-        };
-
-        var templateXaml = """
-<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
-                 xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
-                 TargetType='Button'>
-    <Border x:Name='Chrome'
-            CornerRadius='8'
-            Background='{TemplateBinding Background}'
-            BorderBrush='{TemplateBinding BorderBrush}'
-            BorderThickness='{TemplateBinding BorderThickness}'
-            SnapsToDevicePixels='True'>
-        <ContentPresenter HorizontalAlignment='Center'
-                          VerticalAlignment='Center'
-                          RecognizesAccessKey='True'
-                          TextElement.Foreground='{TemplateBinding Foreground}' />
-    </Border>
-    <ControlTemplate.Triggers>
-        <Trigger Property='IsMouseOver' Value='True'>
-            <Setter TargetName='Chrome' Property='Background' Value='#56565F'/>
-            <Setter TargetName='Chrome' Property='BorderBrush' Value='#E07D74'/>
-        </Trigger>
-        <Trigger Property='IsPressed' Value='True'>
-            <Setter TargetName='Chrome' Property='Background' Value='#474750'/>
-            <Setter TargetName='Chrome' Property='BorderBrush' Value='#C96E66'/>
-        </Trigger>
-        <Trigger Property='IsEnabled' Value='False'>
-            <Setter TargetName='Chrome' Property='Opacity' Value='0.45'/>
-        </Trigger>
-    </ControlTemplate.Triggers>
-</ControlTemplate>
-""";
-
-        button.Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(templateXaml);
+        var button = PopupTheme.ActionButton(text, 28);
+        button.Height = 28;
+        button.FontSize = 16;
         return button;
-    }
-
-    private static TextBlock CreateActionButtonText(string text)
-    {
-        var textBlock = new TextBlock
-        {
-            Text = text,
-            Foreground = Brushes.White,
-            FontSize = ActionButtonFontSize,
-            FontWeight = FontWeights.SemiBold,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            TextAlignment = TextAlignment.Center,
-            UseLayoutRounding = true,
-            IsHitTestVisible = false
-        };
-        TextOptions.SetTextFormattingMode(textBlock, TextFormattingMode.Display);
-        return textBlock;
-    }
-
-    private static Border CreateActionButtonShadowChrome(double width)
-    {
-        return new Border
-        {
-            Width = width,
-            Height = ActionButtonHeight,
-            CornerRadius = new CornerRadius(20),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-            Effect = new DropShadowEffect
-            {
-                BlurRadius = 12,
-                ShadowDepth = 0,
-                Opacity = 0.35
-            }
-        };
-    }
-
-    private static Border CreateActionButtonChrome(double width)
-    {
-        return new Border
-        {
-            Width = width,
-            Height = ActionButtonHeight,
-            CornerRadius = new CornerRadius(20),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false
-        };
-    }
-
-    private static ActionButtonParts CreateActionButton(string text, double width)
-    {
-        var label = CreateActionButtonText(text);
-        var shadowChrome = CreateActionButtonShadowChrome(width);
-        var chrome = CreateActionButtonChrome(width);
-        var content = new Grid
-        {
-            Width = width,
-            Height = ActionButtonHeight,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            IsHitTestVisible = false,
-            UseLayoutRounding = true,
-            SnapsToDevicePixels = true,
-            RenderTransform = new ScaleTransform(DefaultInteractiveScale, DefaultInteractiveScale),
-            RenderTransformOrigin = new System.Windows.Point(0.5, 0.5),
-            CacheMode = new BitmapCache
-            {
-                EnableClearType = false,
-                RenderAtScale = ActionButtonHoverScale
-            }
-        };
-        RenderOptions.SetBitmapScalingMode(content, BitmapScalingMode.HighQuality);
-        var host = new Grid
-        {
-            Width = width,
-            Height = ActionButtonHeight,
-            Background = Brushes.Transparent,
-            Cursor = Cursors.Hand,
-            UseLayoutRounding = true,
-            SnapsToDevicePixels = true
-        };
-
-        content.Children.Add(chrome);
-        content.Children.Add(label);
-        host.Children.Add(shadowChrome);
-        host.Children.Add(content);
-
-        return new ActionButtonParts
-        {
-            Host = host,
-            Content = content,
-            ShadowChrome = shadowChrome,
-            Chrome = chrome,
-            Label = label
-        };
-    }
-
-    private static void ApplyActionButtonColor(ActionButtonParts button, System.Windows.Media.Color color)
-    {
-        button.ShadowChrome.Background = CreateBrush(color);
-        button.Chrome.Background = CreateBrush(color);
-        if (button.ShadowChrome.Effect is DropShadowEffect shadow)
-        {
-            shadow.Color = color;
-        }
-    }
-
-    private static void ConfigureActionButtonInteractions(
-        ActionButtonParts button,
-        Func<System.Windows.Media.Color> baseColorProvider,
-        Func<System.Windows.Media.Color> hoverColorProvider,
-        Func<System.Windows.Media.Color> pressedColorProvider,
-        Action onClick)
-    {
-        button.Host.MouseLeave += (s, e) => ApplyActionButtonColor(button, baseColorProvider());
-        button.Host.MouseLeftButtonDown += (s, e) => ApplyActionButtonColor(button, pressedColorProvider());
-        button.Host.MouseLeftButtonUp += (s, e) =>
-        {
-            onClick();
-            ApplyActionButtonColor(button, baseColorProvider());
-        };
-        ConfigureHoverScaleInteractions(
-            button.Host,
-            button.Content,
-            ActionButtonHoverScale,
-            pressedScale: ActionButtonPressedScale);
-
-        ApplyActionButtonColor(button, baseColorProvider());
-    }
-
-    private static void ConfigureHoverScaleInteractions(
-        UIElement element,
-        UIElement scaleTarget,
-        double hoverScale,
-        double defaultScale = DefaultInteractiveScale,
-        double? pressedScale = null)
-    {
-        var scaleTransform = EnsureScaleTransform(scaleTarget);
-
-        element.MouseEnter += (s, e) =>
-            AnimateScale(scaleTransform, hoverScale, HoverAnimationDurationMs, EasingMode.EaseOut);
-        element.MouseLeave += (s, e) =>
-            AnimateScale(scaleTransform, defaultScale, LeaveAnimationDurationMs, EasingMode.EaseIn);
-
-        if (pressedScale.HasValue)
-        {
-            element.MouseLeftButtonDown += (s, e) =>
-                AnimateScale(scaleTransform, pressedScale.Value, PressAnimationDurationMs, EasingMode.EaseOut);
-            element.MouseLeftButtonUp += (s, e) =>
-            {
-                var isHoveringVisibleElement = element.IsVisible && element.IsMouseOver;
-                var targetScale = isHoveringVisibleElement ? hoverScale : defaultScale;
-                AnimateScale(
-                    scaleTransform,
-                    targetScale,
-                    PressAnimationDurationMs,
-                    isHoveringVisibleElement ? EasingMode.EaseOut : EasingMode.EaseIn);
-            };
-        }
-    }
-
-    private static void ConfigureHoverScaleInteractions(
-        UIElement element,
-        double hoverScale,
-        double defaultScale = DefaultInteractiveScale,
-        double? pressedScale = null)
-    {
-        ConfigureHoverScaleInteractions(element, element, hoverScale, defaultScale, pressedScale);
-    }
-
-    private static ScaleTransform EnsureScaleTransform(UIElement element)
-    {
-        if (element.RenderTransform is ScaleTransform existingScale)
-        {
-            if (element is FrameworkElement existingElement)
-            {
-                existingElement.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
-            }
-
-            return existingScale;
-        }
-
-        var scaleTransform = new ScaleTransform(DefaultInteractiveScale, DefaultInteractiveScale);
-        element.RenderTransform = scaleTransform;
-
-        if (element is FrameworkElement frameworkElement)
-        {
-            frameworkElement.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
-        }
-
-        return scaleTransform;
-    }
-
-    private static void AnimateScale(
-        ScaleTransform scaleTransform,
-        double targetScale,
-        int durationMs,
-        EasingMode easingMode)
-    {
-        StopScaleAnimation(scaleTransform);
-
-        var duration = TimeSpan.FromMilliseconds(durationMs);
-        var easing = new CubicEase
-        {
-            EasingMode = easingMode
-        };
-
-        var scaleXAnimation = new DoubleAnimation(targetScale, duration)
-        {
-            EasingFunction = easing
-        };
-        var scaleYAnimation = new DoubleAnimation(targetScale, duration)
-        {
-            EasingFunction = easing
-        };
-
-        scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, scaleXAnimation);
-        scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, scaleYAnimation);
-    }
-
-    private static void ResetScale(UIElement element)
-    {
-        var scaleTransform = EnsureScaleTransform(element);
-        StopScaleAnimation(scaleTransform);
-        scaleTransform.ScaleX = DefaultInteractiveScale;
-        scaleTransform.ScaleY = DefaultInteractiveScale;
-    }
-
-    private static void StopScaleAnimation(ScaleTransform scaleTransform)
-    {
-        var currentScaleX = scaleTransform.ScaleX;
-        var currentScaleY = scaleTransform.ScaleY;
-        scaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        scaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        scaleTransform.ScaleX = currentScaleX;
-        scaleTransform.ScaleY = currentScaleY;
     }
 
     private static ComboBox CreateStyledComboBox()
     {
         var combo = new ComboBox
         {
-            Width = 160,
+            Width = 210,
             Height = 28,
             Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(235, 235, 240)),
-            Background = new SolidColorBrush(System.Windows.Media.Color.FromRgb(65, 65, 74)),
-            BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(90, 90, 100)),
+            Background = PopupTheme.Surface,
+            BorderBrush = PopupTheme.Track,
             BorderThickness = new Thickness(1),
             Padding = new Thickness(6, 2, 6, 2),
             FontSize = 12,
@@ -1294,7 +790,7 @@ public class PomodoroPopupWindow : IDisposable
         // 瑕嗙洊绯荤粺榛樿涓嬫媺鑹诧紝閬垮厤鐧藉簳鐧藉瓧骞朵繚鎸佹繁鑹查鏍笺€?        combo.Resources[SystemColors.WindowBrushKey] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(58, 58, 66));
         combo.Resources[SystemColors.ControlBrushKey] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(58, 58, 66));
         combo.Resources[SystemColors.WindowTextBrushKey] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(235, 235, 240));
-        combo.Resources[SystemColors.HighlightBrushKey] = new SolidColorBrush(System.Windows.Media.Color.FromRgb(239, 89, 80));
+        combo.Resources[SystemColors.HighlightBrushKey] = PopupTheme.Blue;
         combo.Resources[SystemColors.HighlightTextBrushKey] = Brushes.White;
 
         var itemStyle = new Style(typeof(ComboBoxItem));
@@ -1318,7 +814,7 @@ public class PomodoroPopupWindow : IDisposable
             Property = ComboBoxItem.IsSelectedProperty,
             Value = true
         };
-        selectedTrigger.Setters.Add(new Setter(WpfControl.BackgroundProperty, new SolidColorBrush(System.Windows.Media.Color.FromRgb(239, 89, 80))));
+        selectedTrigger.Setters.Add(new Setter(WpfControl.BackgroundProperty, PopupTheme.Blue));
         selectedTrigger.Setters.Add(new Setter(WpfControl.ForegroundProperty, Brushes.White));
         itemStyle.Triggers.Add(selectedTrigger);
 
@@ -1385,14 +881,14 @@ public class PomodoroPopupWindow : IDisposable
     </Grid>
     <ControlTemplate.Triggers>
         <Trigger Property='IsMouseOver' Value='True'>
-            <Setter TargetName='MainBorder' Property='BorderBrush' Value='#EF5950'/>
+            <Setter TargetName='MainBorder' Property='BorderBrush' Value='#419FFF'/>
         </Trigger>
         <Trigger Property='IsKeyboardFocusWithin' Value='True'>
-            <Setter TargetName='MainBorder' Property='BorderBrush' Value='#EF5950'/>
+            <Setter TargetName='MainBorder' Property='BorderBrush' Value='#419FFF'/>
         </Trigger>
         <Trigger Property='IsDropDownOpen' Value='True'>
-            <Setter TargetName='MainBorder' Property='BorderBrush' Value='#EF5950'/>
-            <Setter TargetName='Arrow' Property='Fill' Value='#EF5950'/>
+            <Setter TargetName='MainBorder' Property='BorderBrush' Value='#419FFF'/>
+            <Setter TargetName='Arrow' Property='Fill' Value='#419FFF'/>
         </Trigger>
         <Trigger Property='IsEnabled' Value='False'>
             <Setter Property='Opacity' Value='0.55'/>
@@ -1412,58 +908,6 @@ public class PomodoroPopupWindow : IDisposable
         _backButton.Visibility = _isSettingsView ? Visibility.Visible : Visibility.Collapsed;
         _todayFocusHeaderBorder.Visibility = _isSettingsView ? Visibility.Collapsed : Visibility.Visible;
         _headerTitle.Visibility = _isSettingsView ? Visibility.Visible : Visibility.Collapsed;
-        if (_isSettingsView)
-        {
-            ResetScale(_openSettingsButton);
-        }
-        else
-        {
-            ResetScale(_backButton);
-        }
-
-        if (_isSettingsView)
-        {
-            ResetTodayFocusHeaderVisualState();
-        }
-    }
-
-    private void AnimateTodayFocusHeader(bool hovered)
-    {
-        if (_todayFocusValueScaleTransform == null ||
-            _todayFocusHintText == null)
-        {
-            return;
-        }
-
-        var duration = TimeSpan.FromMilliseconds(180);
-        var scaleTarget = hovered ? 1.12 : 1.0;
-        var easing = new CubicEase
-        {
-            EasingMode = hovered ? EasingMode.EaseOut : EasingMode.EaseIn
-        };
-
-        var scaleAnimation = new DoubleAnimation(scaleTarget, duration)
-        {
-            EasingFunction = easing
-        };
-
-        _todayFocusValueScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnimation);
-        _todayFocusValueScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnimation);
-        _todayFocusHintText.Visibility = Visibility.Collapsed;
-    }
-
-    private void ResetTodayFocusHeaderVisualState()
-    {
-        _todayFocusValueScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-        _todayFocusValueScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-        _todayFocusHintText.BeginAnimation(UIElement.OpacityProperty, null);
-        _todayFocusHintText.BeginAnimation(FrameworkElement.MaxHeightProperty, null);
-
-        _todayFocusValueScaleTransform.ScaleX = 1;
-        _todayFocusValueScaleTransform.ScaleY = 1;
-        _todayFocusHintText.Opacity = 0;
-        _todayFocusHintText.MaxHeight = 0;
-        _todayFocusHintText.Visibility = Visibility.Collapsed;
     }
 
     private Slider CreateStyledSlider()
@@ -1490,7 +934,7 @@ public class PomodoroPopupWindow : IDisposable
                 <RepeatButton Command='Slider.DecreaseLarge' IsTabStop='False'>
                     <RepeatButton.Template>
                         <ControlTemplate TargetType='RepeatButton'>
-                            <Border Background='#EF5950' CornerRadius='3' Height='6'/>
+                            <Border Background='#419FFF' CornerRadius='3' Height='6'/>
                         </ControlTemplate>
                     </RepeatButton.Template>
                 </RepeatButton>
@@ -1508,9 +952,9 @@ public class PomodoroPopupWindow : IDisposable
                 <Thumb>
                     <Thumb.Template>
                         <ControlTemplate TargetType='Thumb'>
-                            <Ellipse Width='16' Height='16' Fill='#EF5950' Stroke='White' StrokeThickness='2'>
+                            <Ellipse Width='16' Height='16' Fill='White' Stroke='White' StrokeThickness='2'>
                                 <Ellipse.Effect>
-                                    <DropShadowEffect Color='#EF5950' BlurRadius='8' ShadowDepth='0' Opacity='0.5'/>
+                                    <DropShadowEffect Color='Black' BlurRadius='4' ShadowDepth='1' Opacity='0.5'/>
                                 </Ellipse.Effect>
                             </Ellipse>
                         </ControlTemplate>
@@ -1565,8 +1009,8 @@ public class PomodoroPopupWindow : IDisposable
         for (var i = 0; i < 60; i++)
         {
             var angle = (i * 6) - 90;
-            var length = i % 5 == 0 ? 8 : 3;
-            var outerRadius = RingRadius + 8;
+            var length = i % 5 == 0 ? 6 : 2;
+            var outerRadius = RingRadius - 13;
             var innerRadius = outerRadius - length;
 
             var rad = angle * Math.PI / 180;
@@ -1582,8 +1026,8 @@ public class PomodoroPopupWindow : IDisposable
                 X2 = x2,
                 Y2 = y2,
                 Stroke = i % 5 == 0
-                    ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(120, 120, 125))
-                    : new SolidColorBrush(System.Windows.Media.Color.FromRgb(75, 75, 80)),
+                    ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(159, 174, 200))
+                    : new SolidColorBrush(System.Windows.Media.Color.FromRgb(85, 96, 116)),
                 StrokeThickness = i % 5 == 0 ? 2 : 1
             };
             canvas.Children.Add(line);
@@ -2224,22 +1668,12 @@ public class PomodoroPopupWindow : IDisposable
         var totalMinutes = totalSeconds / 60;
         var hours = totalMinutes / 60;
         var minutes = totalMinutes % 60;
-        _todayFocusValueText.Text = $"{hours:00}:{minutes:00}";
+        _todayFocusValueText.Text = hours > 0 ? $"{hours} 小时 {minutes} 分钟" : $"{minutes} 分钟";
     }
 
     public void RefreshDisplay()
     {
         UpdateDisplay();
-    }
-
-    private void ResetInteractiveScaleStates()
-    {
-        ResetScale(_startFocusButton.Content);
-        ResetScale(_startBreakButton.Content);
-        ResetScale(_stopCurrentButton.Content);
-        ResetScale(_openSettingsButton);
-        ResetScale(_backButton);
-        ResetScale(_timerCanvasHost);
     }
 
     private void UpdateActionButtonsState()
@@ -2248,70 +1682,14 @@ public class PomodoroPopupWindow : IDisposable
         var isBreakMode = _reminderService.CurrentMode == PomodoroMode.Break;
 
         _idleActionButtonsPanel.Visibility = isRunning ? Visibility.Collapsed : Visibility.Visible;
-        _stopCurrentButton.Host.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
-        _stopCurrentButton.Label.Text = isBreakMode ? "结束休息" : "结束专注";
-
-        if (isRunning)
-        {
-            ResetScale(_startFocusButton.Content);
-            ResetScale(_startBreakButton.Content);
-        }
-        else
-        {
-            ResetScale(_stopCurrentButton.Content);
-        }
-
-        ApplyActionButtonColor(_startFocusButton, GetButtonBaseColor(isRunning: false, isBreakMode: false));
-        ApplyActionButtonColor(_startBreakButton, GetButtonBaseColor(isRunning: false, isBreakMode: true));
-        ApplyActionButtonColor(_stopCurrentButton, GetButtonBaseColor(isRunning: true, isBreakMode));
+        _stopCurrentButton.Visibility = isRunning ? Visibility.Visible : Visibility.Collapsed;
+        _stopCurrentButton.Content = isBreakMode ? "结束休息" : "结束专注";
+        _modeLabel.Text = isBreakMode ? (isRunning ? "休息中" : "休息时间") : (isRunning ? "专注中" : "专注时间");
+        _modeLabel.Foreground = isBreakMode ? PopupTheme.Mint : PopupTheme.Cyan;
+        _progressPath.Stroke = isBreakMode ? BreakRing : FocusRing;
+        _settingsHint.Text = isRunning ? "计时进行中，结束后可调整时长" : "设置会自动保存";
     }
 
-    private static SolidColorBrush CreateBrush(System.Windows.Media.Color color)
-    {
-        return new SolidColorBrush(color);
-    }
-
-    private static System.Windows.Media.Color GetButtonBaseColor(bool isRunning, bool isBreakMode)
-    {
-        if (isBreakMode)
-        {
-            return isRunning
-                ? System.Windows.Media.Color.FromRgb(76, 146, 106)
-                : BreakColor.Color;
-        }
-
-        return isRunning
-            ? System.Windows.Media.Color.FromRgb(130, 65, 65)
-            : TomatoColor.Color;
-    }
-
-    private static System.Windows.Media.Color GetButtonHoverColor(bool isRunning, bool isBreakMode)
-    {
-        if (isBreakMode)
-        {
-            return isRunning
-                ? System.Windows.Media.Color.FromRgb(88, 166, 120)
-                : System.Windows.Media.Color.FromRgb(130, 210, 156);
-        }
-
-        return isRunning
-            ? System.Windows.Media.Color.FromRgb(160, 80, 80)
-            : System.Windows.Media.Color.FromRgb(255, 110, 100);
-    }
-
-    private static System.Windows.Media.Color GetButtonPressedColor(bool isRunning, bool isBreakMode)
-    {
-        if (isBreakMode)
-        {
-            return isRunning
-                ? System.Windows.Media.Color.FromRgb(64, 128, 92)
-                : System.Windows.Media.Color.FromRgb(88, 166, 120);
-        }
-
-        return isRunning
-            ? System.Windows.Media.Color.FromRgb(120, 55, 55)
-            : TomatoDarkColor.Color;
-    }
     private void UpdateProgress(TimeSpan remaining)
     {
         var totalMinutes = _reminderService.CurrentMode == PomodoroMode.Break
@@ -2319,9 +1697,17 @@ public class PomodoroPopupWindow : IDisposable
             : _settingsService.CurrentSettings.ReminderIntervalMinutes;
         var totalSeconds = Math.Max(1, totalMinutes * 60);
         var remainingSeconds = Math.Max(0, remaining.TotalSeconds);
-        var elapsedSeconds = totalSeconds - remainingSeconds;
-        var progress = elapsedSeconds / totalSeconds;
-        progress = Math.Max(0, Math.Min(1, progress));
+        // Keep the full dial visible when idle and drain it as time passes.
+        var progress = Math.Clamp(remainingSeconds / totalSeconds, 0, 1);
+        var center = CanvasSize / 2;
+        if (progress >= 1)
+        {
+            if (_progressPath.Data is not EllipseGeometry)
+            {
+                _progressPath.Data = new EllipseGeometry(new System.Windows.Point(center, center), RingRadius, RingRadius);
+            }
+            return;
+        }
 
         if (progress <= 0)
         {
@@ -2329,7 +1715,6 @@ public class PomodoroPopupWindow : IDisposable
             return;
         }
 
-        var center = CanvasSize / 2;
         var radius = RingRadius;
         var startAngle = -90;
         var endAngle = startAngle + 360 * progress;
