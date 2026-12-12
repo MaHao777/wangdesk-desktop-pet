@@ -21,7 +21,7 @@ if exist "%ZIP_PATH%" del /f /q "%ZIP_PATH%"
 if not exist "%PACKAGE_ROOT%" mkdir "%PACKAGE_ROOT%"
 
 echo Publishing WangDesk for %RUNTIME%...
-dotnet publish "%PROJECT%" -c Release -r %RUNTIME% -p:PublishSelfContained=true -p:DebugSymbols=false -p:DebugType=None -o "%PUBLISH_DIR%"
+dotnet publish "%PROJECT%" -c Release -r %RUNTIME% --self-contained true -p:DebugSymbols=false -p:DebugType=None -o "%PUBLISH_DIR%"
 if errorlevel 1 goto :publish_failed
 
 if exist "%PACKAGE_NOTE%" copy /y "%PACKAGE_NOTE%" "%PUBLISH_DIR%\README.txt" >nul

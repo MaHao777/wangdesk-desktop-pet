@@ -4,7 +4,7 @@
     <TargetFramework>net9.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <ImplicitUsings>enable</ImplicitUsings>
-    <UseAppHost>false</UseAppHost>
+    <UseAppHost Condition="'$(SelfContained)' != 'true'">false</UseAppHost>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/WangDesk.App/Animations/PetAnimationGenerator.cs" />
