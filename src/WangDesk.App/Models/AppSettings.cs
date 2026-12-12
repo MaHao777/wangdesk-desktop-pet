@@ -17,6 +17,12 @@ public class AppSettings : INotifyPropertyChanged
         set => SetProperty(ref _pet, Enum.IsDefined(value) ? value : PetKind.Teddy);
     }
 
+    public List<PetProfile> SavedPets { get; set; } = [];
+    public PetProfile? CustomPet { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public PetProfile CurrentPet => CustomPet ?? PetProfile.Catalog[(int)Pet];
+
     private int _reminderIntervalMinutes = 45;
     private int _breakIntervalMinutes = 5;
     private bool _autoStartEnabled;

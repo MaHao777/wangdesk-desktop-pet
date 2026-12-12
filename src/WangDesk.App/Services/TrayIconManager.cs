@@ -34,7 +34,7 @@ public class TrayIconManager : IDisposable
     private bool _showRedIcon;
     private readonly Dictionary<int, Icon> _frames = new();
     private readonly Stopwatch _frameClock = new();
-    private PetKind _activePet;
+    private PetLook? _activePet;
     private Icon? _normalIcon;
     private Icon? _redIcon;
     private volatile SystemMetrics _latestMetrics = new();
@@ -202,6 +202,8 @@ public class TrayIconManager : IDisposable
     {
         _isFlashing = false;
         _alertFlashTimer?.Stop();
+        if (_notifyIcon != null && _settingsService.CurrentSettings.CurrentPet.Look != _activePet)
+            UpdateAnimation();
         if (_normalIcon != null && _notifyIcon != null)
         {
             _notifyIcon.Icon = _normalIcon;
@@ -255,7 +257,7 @@ public class TrayIconManager : IDisposable
         var elapsed = Math.Min(_frameClock.Elapsed.TotalSeconds, 0.1);
         _frameClock.Restart();
         int frame = PopupMotion.Enabled ? _animationGenerator.Advance(elapsed) : 16;
-        var pet = _settingsService.CurrentSettings.Pet;
+        var pet = _settingsService.CurrentSettings.CurrentPet.Look;
         if (pet != _activePet)
         {
             _activePet = pet;
@@ -389,7 +391,7 @@ public class TrayIconManager : IDisposable
 
     private void OnSettingsChanged(object? sender, AppSettings settings)
     {
-        if (settings.Pet != _activePet) UpdateAnimation();
+        if (settings.CurrentPet.Look != _activePet) UpdateAnimation();
 
         // Setting an interval restarts a running session.
         if (_reminderService.FocusIntervalMinutes != settings.ReminderIntervalMinutes)
@@ -406,19 +408,37 @@ public class TrayIconManager : IDisposable
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
-    private static Icon LoadIcon(PetKind pet, int frame)
+    private static void ReadFrame(PetLook look, int frame, byte[] pixels)
     {
         const int size = PetAnimationGenerator.TraySize;
+        int pet = Array.FindIndex(PetProfile.Catalog, 0, (int)PetKind.Siamese + 1, p => p.Look == look);
+        if (pet < 0)
+        {
+            var visual = new System.Windows.Media.DrawingVisual();
+            using (var context = visual.RenderOpen())
+                context.DrawImage(PetAnimationGenerator.Render(look, frame, true), new Rect(0, 0, size, size));
+            var target = new System.Windows.Media.Imaging.RenderTargetBitmap(size, size, 96, 96,
+                System.Windows.Media.PixelFormats.Pbgra32);
+            target.Render(visual);
+            target.CopyPixels(pixels, size * 4, 0);
+            return;
+        }
         using var stream = typeof(TrayIconManager).Assembly.GetManifestResourceStream("tray.frames")!;
         using var reader = new BinaryReader(stream);
-        stream.Position = ((int)pet * PetAnimationGenerator.FrameCount + frame) * sizeof(int);
+        stream.Position = (pet * PetAnimationGenerator.FrameCount + frame) * sizeof(int);
         stream.Position = reader.ReadInt32();
         using var compressed = new DeflateStream(stream, CompressionMode.Decompress);
+        compressed.ReadExactly(pixels, 0, size * size * 4);
+    }
+
+    private static Icon LoadIcon(PetLook pet, int frame)
+    {
+        const int size = PetAnimationGenerator.TraySize;
         var pixels = System.Buffers.ArrayPool<byte>.Shared.Rent(size * size * 4);
         using var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
         try
         {
-            compressed.ReadExactly(pixels, 0, size * size * 4);
+            ReadFrame(pet, frame, pixels);
             var data = bmp.LockBits(new Rectangle(0, 0, size, size),
                 System.Drawing.Imaging.ImageLockMode.WriteOnly, bmp.PixelFormat);
             try { Marshal.Copy(pixels, 0, data.Scan0, size * size * 4); }

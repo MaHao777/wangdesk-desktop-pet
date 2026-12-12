@@ -49,7 +49,7 @@ internal class Smoke : ISettingsService, IAutoStartService
         using var reader = new BinaryReader(stream);
         var expected = new byte[size * size * 4];
         var actual = new byte[expected.Length];
-        foreach (var pet in Enum.GetValues<PetKind>())
+        foreach (var pet in Enum.GetValues<PetKind>().Where(p => p <= PetKind.Siamese))
         for (int frame = 0; frame < PetAnimationGenerator.FrameCount; frame++)
         {
             stream.Position = ((int)pet * PetAnimationGenerator.FrameCount + frame) * sizeof(int);
@@ -64,7 +64,13 @@ internal class Smoke : ISettingsService, IAutoStartService
             target.CopyPixels(expected, size * 4, 0);
             Check(expected.AsSpan().SequenceEqual(actual), $"Pixel mismatch {pet} {frame}");
         }
-        Console.WriteLine("All tray frames match");
+        foreach (var pet in PetProfile.Catalog.Skip((int)PetKind.Siamese + 1))
+        for (int frame = 0; frame < PetAnimationGenerator.FrameCount; frame++)
+        {
+            var image = PetAnimationGenerator.Render(pet.Look, frame, true);
+            Check(image.IsFrozen && image.Width >= 100 && image.Height >= 100, "Dynamic frame " + pet.Name);
+        }
+        Console.WriteLine("Embedded tray frames match and dynamic frames render");
     }
 
     static async Task Measure(string name)
@@ -78,8 +84,52 @@ internal class Smoke : ISettingsService, IAutoStartService
         Console.WriteLine($"{name}: {(p.TotalProcessorTime - cpu).TotalMilliseconds / watch.Elapsed.TotalSeconds:F2} CPU ms/s, {p.WorkingSet64 / 1048576.0:F2} MiB WS");
     }
 
+    static void VerifyProfiles()
+    {
+        Check(PetProfile.Catalog.Length == Enum.GetValues<PetKind>().Length, "Catalog IDs");
+        foreach (var pet in PetProfile.Catalog)
+        {
+            string code = PetCode.Encode(pet);
+            Check(PetCode.Decode(code) == pet, "Share code " + pet.Name);
+            Check(PetCode.Decode(code[..6] + (code[6] == 'x' ? 'y' : 'x') + code[7..]) == null, "Checksum");
+        }
+        var context = (System.Text.Json.Serialization.JsonSerializerContext)typeof(SettingsService).Assembly
+            .GetType("WangDesk.App.Services.SettingsJsonContext")!.GetProperty("Default")!.GetValue(null)!;
+        var type = context.GetTypeInfo(typeof(AppSettings))!;
+        var legacy = (AppSettings)System.Text.Json.JsonSerializer.Deserialize("{\"Pet\":4}", type)!;
+        Check(legacy.CurrentPet == PetProfile.Catalog[4], "Legacy settings");
+        legacy.CustomPet = PetProfile.Catalog[15] with { Name = "小狐狸" };
+        legacy.SavedPets.Add(legacy.CustomPet);
+        var json = System.Text.Json.JsonSerializer.Serialize(legacy, type);
+        var loaded = (AppSettings)System.Text.Json.JsonSerializer.Deserialize(json, type)!;
+        Check(loaded.CurrentPet == legacy.CustomPet && loaded.SavedPets.Single() == loaded.CustomPet, "Saved pets");
+    }
+
+    static IEnumerable<Button> Buttons(DependencyObject parent)
+    {
+        if (parent is Button b) yield return b;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            foreach (var child in Buttons(VisualTreeHelper.GetChild(parent, i))) yield return child;
+    }
+
+    static void Click(DependencyObject parent, string label) =>
+        Buttons(parent).First(b => b.Content as string == label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    static void Snapshot(FrameworkElement element, string name)
+    {
+        if (!Environment.GetCommandLineArgs().Contains("--snapshots")) return;
+        var bitmap = new RenderTargetBitmap((int)element.ActualWidth, (int)element.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(element);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(Path.Combine(Path.GetTempPath(), "WangDesk-" + name + ".png"));
+        png.Save(file);
+        Console.WriteLine(file.Name);
+    }
+
     static async Task Run()
     {
+        VerifyProfiles();
         var settings = new Smoke();
         using var monitor = new SystemMonitorService();
         using var timer = new ReminderService(2, 5);
@@ -107,7 +157,59 @@ internal class Smoke : ISettingsService, IAutoStartService
         {
             settings.CurrentSettings.Pet = pet;
             settings.SaveSettings();
-            Check(Field<PetKind>(tray, "_activePet") == pet, "Pet switch failed");
+            Check(Field<PetLook>(tray, "_activePet") == settings.CurrentSettings.CurrentPet.Look, "Pet switch failed");
+        }
+        var current = settings.CurrentSettings.CurrentPet;
+        var custom = current with { Look = current.Look with { Fur = 0xEE7733 } };
+        settings.CurrentSettings.CustomPet = custom;
+        settings.SaveSettings();
+        Check(Field<PetLook>(tray, "_activePet") == custom.Look, "Same species color refresh");
+        settings.CurrentSettings.CustomPet = null;
+        settings.CurrentSettings.Pet = PetKind.Teddy;
+        settings.SaveSettings();
+        using (var picker = new SettingsPopupWindow(settings, settings, monitor, () => {}))
+        {
+            picker.ShowAtBottomRight();
+            Field<DispatcherTimer>(picker, "_closeTimer").Stop();
+            await Task.Delay(320);
+            var root = Field<Border>(picker, "_rootBorder");
+            Click(root, "更换桌宠");
+            await Task.Delay(320);
+            Snapshot(root, "gallery");
+            Click(root, "其他");
+            root.UpdateLayout();
+            Buttons(root).First(b => b.ToolTip as string == "兔子").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(settings.CurrentSettings.Pet == PetKind.Rabbit, "Gallery selection");
+            Click(root, "打开宠物工坊");
+            await Task.Delay(350);
+            var workshop = Application.Current.Windows.OfType<Window>().Single(w => w.Title.Contains("宠物工坊"));
+            Snapshot((Border)workshop.Content, "editor");
+            Click(workshop, "随机");
+            Click(workshop, "重置");
+            Click(workshop, "毛色");
+            workshop.UpdateLayout();
+            Click(workshop, "›");
+            Click(workshop, "保存到收藏并使用");
+            Check(settings.CurrentSettings.CustomPet?.Look.Coat == Coat.Saddle &&
+                settings.CurrentSettings.SavedPets.Count == 1, "Workshop save");
+        }
+        using (var saved = new SettingsPopupWindow(settings, settings, monitor, () => {}))
+        {
+            saved.ShowAtBottomRight();
+            Field<DispatcherTimer>(saved, "_closeTimer").Stop();
+            await Task.Delay(280);
+            var root = Field<Border>(saved, "_rootBorder");
+            Click(root, "更换桌宠");
+            await Task.Delay(260);
+            Check(Buttons(root).Count(b => b.ToolTip as string == "兔子") == 1, "Saved gallery");
+            Click(root, "打开宠物工坊");
+            await Task.Delay(280);
+            var editor = Application.Current.Windows.OfType<Window>().Single(w => w.Title.Contains("宠物工坊"));
+            Click(editor, "神态与配饰");
+            editor.UpdateLayout();
+            Click(editor, "›");
+            Click(editor, "更新原收藏");
+            Check(settings.CurrentSettings.SavedPets.Single().Look.Eyes == Eyes.Dot, "Update original");
         }
         using var panel = new SettingsPopupWindow(settings, settings, monitor, () => {});
         panel.ShowAtBottomRight();

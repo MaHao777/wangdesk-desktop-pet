@@ -67,6 +67,10 @@ public class SettingsService : ISettingsService
     private static bool NormalizeSettings(AppSettings settings)
     {
         var hasChanges = false;
+        settings.SavedPets ??= [];
+        settings.SavedPets.RemoveAll(p => p is null || !p.Valid());
+        if (settings.CustomPet is { } active && !settings.SavedPets.Contains(active))
+            settings.CustomPet = null;
         var today = DateOnly.FromDateTime(DateTime.Now);
 
         if (settings.CustomReminderSounds == null)

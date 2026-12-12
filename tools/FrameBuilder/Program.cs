@@ -16,7 +16,7 @@ internal static class FrameBuilder
         const int size = PetAnimationGenerator.TraySize;
         var pixels = new byte[size * size * 4];
         var target = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
-        var pets = Enum.GetValues<PetKind>();
+        var pets = Enum.GetValues<PetKind>().Where(p => p <= PetKind.Siamese).ToArray();
         using var output = File.Create(args[0]);
         using var writer = new BinaryWriter(output);
         output.Position = pets.Length * PetAnimationGenerator.FrameCount * sizeof(int);
