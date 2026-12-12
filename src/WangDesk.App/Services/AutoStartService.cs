@@ -1,5 +1,5 @@
 using Microsoft.Win32;
-using System.Reflection;
+using System.IO;
 
 namespace WangDesk.App.Services;
 
@@ -15,13 +15,7 @@ public class AutoStartService : IAutoStartService
     public AutoStartService()
     {
         _appName = "WangDesk";
-        _appPath = Assembly.GetExecutingAssembly().Location;
-        
-        // 如果是dll，获取exe路径
-        if (_appPath.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-        {
-            _appPath = _appPath.Replace(".dll", ".exe");
-        }
+        _appPath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "WangDesk.App.exe");
     }
 
     public bool IsAutoStartEnabled()

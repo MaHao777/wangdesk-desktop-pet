@@ -12,11 +12,11 @@ namespace WangDesk.App.Views;
 internal static class PopupTheme
 {
     public static readonly SolidColorBrush Text = Brush(0xF6F8FF);
-    public static readonly SolidColorBrush Secondary = Brush(0xB8C1D3);
+    public static readonly SolidColorBrush Secondary = Brush(0xDFE7F5);
     public static readonly SolidColorBrush Blue = Brush(0x1267DA);
     public static readonly SolidColorBrush Cyan = Brush(0x67CCFF);
     public static readonly SolidColorBrush Mint = Brush(0x64E5BE);
-    public static readonly SolidColorBrush Surface = new(Color.FromArgb(20, 255, 255, 255));
+    public static readonly SolidColorBrush Surface = new(Color.FromArgb(26, 255, 255, 255));
     public static readonly SolidColorBrush Track = new(Color.FromArgb(36, 255, 255, 255));
 
     public static SolidColorBrush Brush(int rgb) =>
@@ -24,13 +24,11 @@ internal static class PopupTheme
 
     public static Border Panel()
     {
-        var panel = new Border
+        var panel = new GlassBackdrop
         {
             Width = 324,
             CornerRadius = new CornerRadius(24),
             Padding = new Thickness(20, 18, 20, 18),
-            BorderBrush = new LinearGradientBrush(
-                Color.FromArgb(100, 255, 255, 255), Color.FromArgb(32, 255, 255, 255), 65),
             BorderThickness = new Thickness(1),
             Background = new LinearGradientBrush
             {
@@ -38,9 +36,10 @@ internal static class PopupTheme
                 EndPoint = new System.Windows.Point(0.75, 1),
                 GradientStops =
                 {
-                    new(Color.FromArgb(250, 47, 57, 77), 0),
-                    new(Color.FromArgb(248, 29, 34, 47), 0.52),
-                    new(Color.FromArgb(250, 23, 26, 36), 1)
+                    new(Color.FromArgb(255, 68, 73, 85), 0),
+                    new(Color.FromArgb(255, 33, 37, 48), 0.33),
+                    new(Color.FromArgb(255, 25, 29, 39), 0.8),
+                    new(Color.FromArgb(255, 36, 48, 65), 1)
                 }
             }
         };
@@ -63,7 +62,7 @@ internal static class PopupTheme
         <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                          xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Button">
             <Grid x:Name="Face" RenderTransformOrigin="0.5,0.5">
-                <Border Background="{TemplateBinding Background}" CornerRadius="21"/>
+                <Border Background="{TemplateBinding Background}" CornerRadius="21" BorderBrush="#26FFFFFF" BorderThickness="1"/>
                 <Border x:Name="Highlight" CornerRadius="21" Background="White" Opacity="0"/>
                 <Border x:Name="Shade" CornerRadius="21" Background="Black" Opacity="0"/>
                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>

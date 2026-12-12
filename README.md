@@ -21,7 +21,7 @@ Look for the teddy next to the clock. If it’s hidden, open the tray overflow m
 | --- | --- |
 | Left-click | Set focus and break durations, start or end a session, and see today’s total focus time. |
 | Right-click | Check CPU, memory, GPU, network traffic and disk space. Toggle launch at sign-in or quit WangDesk. |
-| Right-click → 更换桌宠 | Choose from 18 presets or your saved pets. Hover to preview each animation. |
+| Left-click → Settings → 更换桌宠 | Choose from 18 presets or your saved pets. Hover to preview each animation. |
 
 Select a pet and open **打开宠物工坊** to customize its shape, colors, markings, expression, accessories and gait. Save it to **收藏**. Reopen a saved pet in the workshop to update, duplicate or delete it.
 

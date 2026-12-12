@@ -133,6 +133,42 @@ internal class Smoke : ISettingsService, IAutoStartService
         var settings = new Smoke();
         using var monitor = new SystemMonitorService();
         using var timer = new ReminderService(2, 5);
+        if (Environment.GetCommandLineArgs().Contains("--glass"))
+        {
+            var area = SystemParameters.WorkArea;
+            var pattern = new Window { WindowStyle = WindowStyle.None, Topmost = true,
+                Width = 400, Height = 450, Left = area.Right - 400, Top = area.Bottom - 450,
+                Background = new LinearGradientBrush(Colors.Coral, Colors.MidnightBlue, 65) };
+            var canvas = new Canvas();
+            pattern.Content = canvas;
+            for (int i = 0; i < 400; i += 8)
+            {
+                var stripe = new Border { Background = Brushes.White, Width = 2, Height = 450 };
+                Canvas.SetLeft(stripe, i);
+                canvas.Children.Add(stripe);
+            }
+            pattern.Show();
+            await Task.Delay(250);
+            using var demo = new PomodoroPopupWindow(settings, timer);
+            demo.ShowAtBottomRight(36, 36);
+            Field<DispatcherTimer>(demo, "_closeTimer").Stop();
+            await Task.Delay(650);
+            var root = Field<Border>(demo, "_rootBorder");
+            var pos = root.PointToScreen(new Point());
+            var end = root.PointToScreen(new Point(root.ActualWidth, root.ActualHeight));
+            using var bmp = new System.Drawing.Bitmap((int)(end.X-pos.X)+24, (int)(end.Y-pos.Y)+24);
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+                g.CopyFromScreen((int)pos.X-12, (int)pos.Y-12, 0, 0, bmp.Size);
+            bmp.Save(Path.Combine(Path.GetTempPath(), "WangDesk-glass.png"), System.Drawing.Imaging.ImageFormat.Png);
+            // The stripes must continue unchanged outside the four quarter circles.
+            for (int dx = 0; dx < 4; dx++)
+                foreach (int x in new[] { 12 + dx, bmp.Width - 13 - dx })
+                    foreach (int y in new[] { 13, bmp.Height - 14 })
+                        Check(Math.Abs(bmp.GetPixel(x, y).R - bmp.GetPixel(x, y < 20 ? 9 : bmp.Height - 10).R) < 10,
+                            "Glass escaped corner");
+            pattern.Close();
+            return;
+        }
         using var tray = new TrayIconManager(monitor, settings, timer, settings);
         tray.Initialize();
         if (Environment.GetCommandLineArgs().Contains("--measure"))
@@ -167,15 +203,23 @@ internal class Smoke : ISettingsService, IAutoStartService
         settings.CurrentSettings.CustomPet = null;
         settings.CurrentSettings.Pet = PetKind.Teddy;
         settings.SaveSettings();
-        using (var picker = new SettingsPopupWindow(settings, settings, monitor, () => {}))
+        using (var picker = new PomodoroPopupWindow(settings, timer))
         {
             picker.ShowAtBottomRight();
             Field<DispatcherTimer>(picker, "_closeTimer").Stop();
             await Task.Delay(320);
             var root = Field<Border>(picker, "_rootBorder");
+            Field<Button>(picker, "_openSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(240);
             Click(root, "更换桌宠");
             await Task.Delay(320);
             Snapshot(root, "gallery");
+            Field<Button>(picker, "_backButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(260);
+            Check(Field<Grid>(picker, "_settingsPanel").IsVisible, "Return to settings");
+            Snapshot(root, "settings");
+            Click(root, "更换桌宠");
+            await Task.Delay(260);
             Click(root, "其他");
             root.UpdateLayout();
             Buttons(root).First(b => b.ToolTip as string == "兔子").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -193,12 +237,14 @@ internal class Smoke : ISettingsService, IAutoStartService
             Check(settings.CurrentSettings.CustomPet?.Look.Coat == Coat.Saddle &&
                 settings.CurrentSettings.SavedPets.Count == 1, "Workshop save");
         }
-        using (var saved = new SettingsPopupWindow(settings, settings, monitor, () => {}))
+        using (var saved = new PomodoroPopupWindow(settings, timer))
         {
             saved.ShowAtBottomRight();
             Field<DispatcherTimer>(saved, "_closeTimer").Stop();
             await Task.Delay(280);
             var root = Field<Border>(saved, "_rootBorder");
+            Field<Button>(saved, "_openSettingsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Task.Delay(240);
             Click(root, "更换桌宠");
             await Task.Delay(260);
             Check(Buttons(root).Count(b => b.ToolTip as string == "兔子") == 1, "Saved gallery");
@@ -214,6 +260,8 @@ internal class Smoke : ISettingsService, IAutoStartService
         using var panel = new SettingsPopupWindow(settings, settings, monitor, () => {});
         panel.ShowAtBottomRight();
         Field<DispatcherTimer>(panel, "_closeTimer").Stop();
+        Check(!Buttons(Field<Border>(panel, "_rootBorder")).Any(b => b.Content as string == "更换桌宠"),
+            "Status has no pet picker");
         var toggle = Field<CheckBox>(panel, "_autoStartCheckBox");
         toggle.IsChecked = true;
         Check(settings.IsAutoStartEnabled(), "Toggle on");

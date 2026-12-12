@@ -27,7 +27,7 @@ using WpfButton = System.Windows.Controls.Button;
 
 namespace WangDesk.App.Views;
 
-public class PomodoroPopupWindow : IDisposable
+public partial class PomodoroPopupWindow : IDisposable
 {
     private readonly ISettingsService _settingsService;
     private readonly IReminderService _reminderService;
@@ -39,6 +39,8 @@ public class PomodoroPopupWindow : IDisposable
     private bool _isClosing;
     private bool _isLoadingSettings;
     private bool _isSettingsView;
+    private bool _isPickingPet;
+    private readonly Grid _petPage = new() { Visibility = Visibility.Collapsed };
     private bool? _displayedRunning;
     private DateTime _suppressAutoCloseUntil = DateTime.MinValue;
 
@@ -267,7 +269,8 @@ public class PomodoroPopupWindow : IDisposable
         };
         _backButton = CreateIconButton("\uE76B", "返回", () =>
         {
-            _isSettingsView = false;
+            _isSettingsView = _isPickingPet;
+            _isPickingPet = false;
             _mouseHasEntered = false;
             ResetOutsideClickState();
             StartAutoCloseGracePeriod();
@@ -292,7 +295,7 @@ public class PomodoroPopupWindow : IDisposable
 
         _headerTitle = new TextBlock
         {
-            Text = "番茄钟设置",
+            Text = "设置",
             Foreground = PopupTheme.Text,
             FontSize = 16,
             FontWeight = FontWeights.Medium,
@@ -302,7 +305,7 @@ public class PomodoroPopupWindow : IDisposable
         };
         headerGrid.Children.Add(_headerTitle);
 
-        _openSettingsButton = CreateIconButton("\uE713", "番茄钟设置", () =>
+        _openSettingsButton = CreateIconButton("\uE713", "设置", () =>
         {
             _isSettingsView = true;
             _mouseHasEntered = false;
@@ -329,6 +332,7 @@ public class PomodoroPopupWindow : IDisposable
 
         _settingsPanel = BuildSettingsPanel();
         contentHost.Children.Add(_settingsPanel);
+        contentHost.Children.Add(_petPage);
 
         _rootBorder.Child = rootGrid;
         _popup.Child = _rootBorder;
@@ -473,7 +477,7 @@ public class PomodoroPopupWindow : IDisposable
             out _focusIntervalDecreaseButton,
             out _focusIntervalIncreaseButton,
             out _focusIntervalValueLabel);
-        focusIntervalPanel.Margin = new Thickness(0, 12, 0, 32);
+        focusIntervalPanel.Margin = new Thickness(0, 0, 0, 16);
         Grid.SetRow(focusIntervalPanel, 1);
         grid.Children.Add(focusIntervalPanel);
 
@@ -486,7 +490,7 @@ public class PomodoroPopupWindow : IDisposable
             out _breakIntervalDecreaseButton,
             out _breakIntervalIncreaseButton,
             out _breakIntervalValueLabel);
-        breakIntervalPanel.Margin = new Thickness(0, 0, 0, 26);
+        breakIntervalPanel.Margin = new Thickness(0, 0, 0, 16);
         Grid.SetRow(breakIntervalPanel, 2);
         grid.Children.Add(breakIntervalPanel);
 
@@ -537,7 +541,20 @@ public class PomodoroPopupWindow : IDisposable
             FontSize = 11,
             HorizontalAlignment = HorizontalAlignment.Center
         };
-        Grid.SetRow(_settingsHint, 5);
+        grid.RowDefinitions.Insert(5, new RowDefinition { Height = GridLength.Auto });
+        var change = PopupTheme.ActionButton("更换桌宠", 282);
+        change.Height = 36;
+        change.Margin = new Thickness(0, 2, 0, 10);
+        change.Click += (_, _) =>
+        {
+            _petPage.Children.Clear();
+            _petPage.Children.Add(BuildPetPicker());
+            _isPickingPet = true;
+            UpdateViewVisibility();
+        };
+        Grid.SetRow(change, 5);
+        grid.Children.Add(change);
+        Grid.SetRow(_settingsHint, 6);
         grid.Children.Add(_settingsHint);
 
         return grid;
@@ -823,7 +840,7 @@ public class PomodoroPopupWindow : IDisposable
             <Border Margin='0,4,0,0'
                     CornerRadius='8'
                     BorderThickness='1'
-                    Background='#3A3A42'
+                    Background='#E620293A'
                     BorderBrush='#5A5A64'>
                 <ScrollViewer Margin='4' SnapsToDevicePixels='True'>
                     <ItemsPresenter KeyboardNavigation.DirectionalNavigation='Contained'/>
@@ -855,7 +872,10 @@ public class PomodoroPopupWindow : IDisposable
     private void UpdateViewVisibility()
     {
         PopupMotion.Reveal(_mainPanel, !_isSettingsView, -18);
-        PopupMotion.Reveal(_settingsPanel, _isSettingsView, 18);
+        if (!_isSettingsView) _isPickingPet = false;
+        _headerTitle.Text = _isPickingPet ? "更换桌宠" : "设置";
+        PopupMotion.Reveal(_settingsPanel, _isSettingsView && !_isPickingPet, _isPickingPet ? -18 : 18);
+        PopupMotion.Reveal(_petPage, _isPickingPet, 18);
         PopupMotion.Reveal(_openSettingsButton, !_isSettingsView, -6);
         PopupMotion.Reveal(_todayFocusHeaderBorder, !_isSettingsView, -8);
         PopupMotion.Reveal(_backButton, _isSettingsView, 6);
@@ -880,7 +900,7 @@ public class PomodoroPopupWindow : IDisposable
                  xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
                  TargetType='Slider'>
     <Grid>
-        <Border Background='#41414A' CornerRadius='3' Height='6' VerticalAlignment='Center'/>
+        <Border Background='#33FFFFFF' CornerRadius='3' Height='6' VerticalAlignment='Center'/>
         <Track x:Name='PART_Track' VerticalAlignment='Center'>
             <Track.DecreaseRepeatButton>
                 <RepeatButton Command='Slider.DecreaseLarge' IsTabStop='False'>
