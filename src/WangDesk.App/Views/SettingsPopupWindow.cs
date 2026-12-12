@@ -81,10 +81,14 @@ public class SettingsPopupWindow : IDisposable
         _popup.Closed += OnPopupClosed;
     }
 
+    internal event EventHandler? Closed;
+
     private void OnPopupClosed(object? sender, EventArgs e)
     {
+        _systemMonitor.ShowGpu = false;
         _closeTimer?.Stop();
         _refreshTimer?.Stop();
+        Closed?.Invoke(this, EventArgs.Empty);
     }
 
     public void ShowNearScreenPoint(System.Drawing.Point screenPoint)
@@ -97,6 +101,7 @@ public class SettingsPopupWindow : IDisposable
             screenPoint.X - 110,
             screenPoint.Y - 10,
             220, 0);
+        _systemMonitor.ShowGpu = true;
         _popup.IsOpen = true;
         _closeTimer?.Start();
         _refreshTimer?.Start();
@@ -126,6 +131,7 @@ public class SettingsPopupWindow : IDisposable
         _popup.Placement = PlacementMode.Absolute;
         _popup.HorizontalOffset = x;
         _popup.VerticalOffset = y;
+        _systemMonitor.ShowGpu = true;
         _popup.IsOpen = true;
 
         _closeTimer?.Start();
@@ -213,14 +219,25 @@ public class SettingsPopupWindow : IDisposable
         stack.Children.Add(pages);
         var status = new StackPanel();
         pages.Children.Add(status);
-        var pets = BuildPetPicker();
-        pets.Visibility = Visibility.Collapsed;
-        pages.Children.Add(pets);
+        FrameworkElement? pets = null;
         bool picking = false;
         change.Click += (_, _) =>
         {
             pages.Height = pages.ActualHeight;
+            if (pets == null)
+            {
+                pets = BuildPetPicker();
+                pets.Visibility = Visibility.Collapsed;
+                pages.Children.Add(pets);
+            }
             picking = !picking;
+            _systemMonitor.ShowGpu = !picking;
+            if (picking) _refreshTimer?.Stop();
+            else
+            {
+                RefreshSystemStatus();
+                _refreshTimer?.Start();
+            }
             title.Text = picking ? "托盘桌宠" : "系统状态";
             change.Content = picking ? "返回" : "更换桌宠";
             PopupMotion.Reveal(status, !picking, -18);
@@ -501,26 +518,8 @@ public class SettingsPopupWindow : IDisposable
 
         var metrics = _systemMonitor.GetMetrics();
         var storage = _systemMonitor.GetStorageInfo();
-        var storageToRender = storage;
-
-        if (storageToRender.Count == 0 && _lastStorageSnapshot.Count > 0)
-        {
-            storageToRender = _lastStorageSnapshot;
-        }
-        else if (storageToRender.Count > 0)
-        {
-            _lastStorageSnapshot = storageToRender
-                .Select(static drive => new StorageInfo
-                {
-                    DriveLetter = drive.DriveLetter,
-                    DriveName = drive.DriveName,
-                    UsagePercent = drive.UsagePercent,
-                    UsedGB = drive.UsedGB,
-                    AvailableGB = drive.AvailableGB,
-                    TotalGB = drive.TotalGB
-                })
-                .ToList();
-        }
+        if (storage.Count == 0) storage = _lastStorageSnapshot;
+        else _lastStorageSnapshot = storage;
 
         // CPU
         if (_cpuValueText != null && _cpuBar != null)
@@ -548,7 +547,7 @@ public class SettingsPopupWindow : IDisposable
         if (_netDownText != null) _netDownText.Text = $"↓  {metrics.NetworkReceived}";
 
         // 磁盘（保留第一个子元素标签，更新后面的）
-        RenderDriveRows(storageToRender);
+        RenderDriveRows(storage);
     }
 
     private static void UpdateBar(Border bar, double percent)
@@ -556,10 +555,12 @@ public class SettingsPopupWindow : IDisposable
         var scale = (ScaleTransform)bar.RenderTransform;
         var fraction = Math.Clamp(percent / 100, 0, 1);
         if (bar.IsVisible)
-            PopupMotion.Tween(scale, ScaleTransform.ScaleXProperty, fraction, 320);
+            PopupMotion.Tween(scale, ScaleTransform.ScaleXProperty, fraction, 320, frameRate: 30);
         else
             scale.ScaleX = fraction;
     }
+
+    private List<StorageInfo> _renderedDrives = new();
 
     private void RenderDriveRows(List<StorageInfo> storage)
     {
@@ -568,6 +569,12 @@ public class SettingsPopupWindow : IDisposable
             return;
         }
 
+        if (storage.Count == _renderedDrives.Count && storage.Zip(_renderedDrives).All(pair =>
+            pair.First.DriveLetter == pair.Second.DriveLetter &&
+            pair.First.AvailableGB == pair.Second.AvailableGB && pair.First.UsagePercent == pair.Second.UsagePercent))
+            return;
+
+        _renderedDrives = storage;
         while (_drivePanel.Children.Count > 1)
         {
             _drivePanel.Children.RemoveAt(_drivePanel.Children.Count - 1);

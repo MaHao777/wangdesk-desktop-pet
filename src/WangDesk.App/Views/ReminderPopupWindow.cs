@@ -57,10 +57,13 @@ public class ReminderPopupWindow : IDisposable
         _popup.Closed += OnPopupClosed;
     }
 
+    internal event EventHandler? Closed;
+
     private void OnPopupClosed(object? sender, EventArgs e)
     {
         _autoCloseTimer?.Stop();
         _closeTimer?.Stop();
+        Closed?.Invoke(this, EventArgs.Empty);
     }
 
     public void ShowNearScreenPoint(System.Drawing.Point screenPoint)

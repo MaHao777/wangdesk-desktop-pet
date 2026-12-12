@@ -133,10 +133,13 @@ public class PomodoroPopupWindow : IDisposable
         _popup.Closed += OnPopupClosed;
     }
 
+    internal event EventHandler? Closed;
+
     private void OnPopupClosed(object? sender, EventArgs e)
     {
         _uiTimer?.Stop();
         _closeTimer?.Stop();
+        Closed?.Invoke(this, EventArgs.Empty);
     }
 
     public void ShowNearScreenPoint(System.Drawing.Point screenPoint)
@@ -989,7 +992,17 @@ public class PomodoroPopupWindow : IDisposable
         {
             Interval = TimeSpan.FromMilliseconds(100)
         };
-        _uiTimer.Tick += (s, e) => UpdateDisplay();
+        _uiTimer.Tick += (s, e) =>
+        {
+            var remaining = _reminderService.GetRemainingTime();
+            if (_displayedTimeSeconds != (int)remaining.TotalSeconds ||
+                _displayedRunning != _reminderService.IsRunning)
+                UpdateDisplay();
+            else if (_reminderService.IsRunning)
+                UpdateProgress(remaining);
+            else
+                UpdateTodayFocusTotalDisplay();
+        };
     }
 
     private void LoadSettings()
@@ -1556,6 +1569,12 @@ public class PomodoroPopupWindow : IDisposable
             EasingFunction = easingOut
         };
 
+        // Bound the cost of recurring digit transitions on high-refresh displays.
+        Timeline.SetDesiredFrameRate(currentMoveAnimation, 30);
+        Timeline.SetDesiredFrameRate(nextMoveAnimation, 30);
+        Timeline.SetDesiredFrameRate(currentFadeAnimation, 30);
+        Timeline.SetDesiredFrameRate(nextFadeAnimation, 30);
+
         nextMoveAnimation.Completed += (_, _) =>
         {
             if (slot.IsAnimating && slot.TargetChar == newValue)
@@ -1571,6 +1590,11 @@ public class PomodoroPopupWindow : IDisposable
     private void UpdateDisplay()
     {
         var remaining = _reminderService.GetRemainingTime();
+        if (_uiTimer != null)
+        {
+            var interval = TimeSpan.FromMilliseconds(_reminderService.IsRunning ? 100 : 1000);
+            if (_uiTimer.Interval != interval) _uiTimer.Interval = interval;
+        }
         var timeText = $"{(int)remaining.TotalMinutes:00}:{remaining.Seconds:00}";
         UpdateCenterTimeText(timeText);
         UpdateProgress(remaining);
@@ -1596,9 +1620,8 @@ public class PomodoroPopupWindow : IDisposable
         var ongoingSeconds = 0;
         if (_reminderService.IsRunning &&
             _reminderService.CurrentMode == PomodoroMode.Focus &&
-            _reminderService.CurrentSessionStartTimeLocal.HasValue)
+            _reminderService.CurrentSessionStartTimeLocal is DateTime ongoingStart)
         {
-            var ongoingStart = _reminderService.CurrentSessionStartTimeLocal.Value;
             if (ongoingStart < todayStart)
             {
                 ongoingStart = todayStart;

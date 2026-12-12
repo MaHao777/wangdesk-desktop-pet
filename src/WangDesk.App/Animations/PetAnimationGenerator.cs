@@ -12,6 +12,7 @@ namespace WangDesk.App.Animations;
 public class PetAnimationGenerator
 {
     // Two strides per loop so the tail completes three full swings.
+    public const int TraySize = 64;
     public const int FrameCount = 144;
     private double _cycle;
     public double CpuUsage { get; set; }

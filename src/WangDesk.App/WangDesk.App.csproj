@@ -11,6 +11,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
     <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
   </ItemGroup>
 
@@ -27,4 +28,14 @@
     <Resource Remove="artifacts\\**\\*" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="../../tools/FrameBuilder/FrameBuilder.csproj"
+                      ReferenceOutputAssembly="false" OutputItemType="FrameBuilder" Private="false" />
+    <EmbeddedResource Include="$(IntermediateOutputPath)tray.frames" LogicalName="tray.frames" />
+  </ItemGroup>
+
+  <Target Name="BuildTrayFrames" BeforeTargets="PrepareResources" DependsOnTargets="ResolveProjectReferences"
+          Inputs="@(FrameBuilder)" Outputs="$(IntermediateOutputPath)tray.frames">
+    <Exec Command="dotnet &quot;@(FrameBuilder)&quot; &quot;$(IntermediateOutputPath)tray.frames&quot;" />
+  </Target>
 </Project>

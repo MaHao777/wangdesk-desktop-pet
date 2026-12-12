@@ -11,6 +11,8 @@ public interface ISystemMonitorService
     /// 获取系统监控数据
     /// </summary>
     SystemMetrics GetMetrics();
+
+    bool ShowGpu { set; }
     
     /// <summary>
     /// 获取存储设备信息列表

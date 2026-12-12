@@ -1,17 +1,14 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
-using System.IO;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
-using System.Windows.Controls;
+using System.IO;
+using System.IO.Compression;
 using System.Windows.Forms;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using WangDesk.App.Animations;
 using WangDesk.App.Models;
 using WangDesk.App.Views;
-using Brushes = System.Windows.Media.Brushes;
-using Color = System.Windows.Media.Color;
 
 namespace WangDesk.App.Services;
 
@@ -20,18 +17,6 @@ namespace WangDesk.App.Services;
 /// </summary>
 public class TrayIconManager : IDisposable
 {
-    private sealed class MetricsSnapshot
-    {
-        public double CpuUsage { get; init; }
-        public double MemoryUsagePercent { get; init; }
-        public double MemoryTotalGB { get; init; }
-        public double MemoryUsedGB { get; init; }
-        public string NetworkSent { get; init; } = "0 B/s";
-        public string NetworkReceived { get; init; } = "0 B/s";
-
-        public static MetricsSnapshot Empty { get; } = new();
-    }
-
     private NotifyIcon? _notifyIcon;
     private readonly PetAnimationGenerator _animationGenerator;
     private System.Windows.Forms.Timer? _animationTimer;
@@ -52,18 +37,7 @@ public class TrayIconManager : IDisposable
     private PetKind _activePet;
     private Icon? _normalIcon;
     private Icon? _redIcon;
-    private readonly object _metricsLock = new();
-    private MetricsSnapshot _latestMetrics = MetricsSnapshot.Empty;
-
-    private long _animationPerfCount;
-    private double _animationPerfTotalMs;
-    private double _animationPerfMaxMs;
-    private long _iconConvertPerfCount;
-    private double _iconConvertPerfTotalMs;
-    private double _iconConvertPerfMaxMs;
-    private long _tooltipPerfCount;
-    private double _tooltipPerfTotalMs;
-    private double _tooltipPerfMaxMs;
+    private volatile SystemMetrics _latestMetrics = new();
 
     public TrayIconManager(
         ISystemMonitorService systemMonitor,
@@ -93,7 +67,8 @@ public class TrayIconManager : IDisposable
         _animationTimer.Interval = 30;
         UpdateAnimation();
         _animationTimer.Tick += (s, e) => UpdateAnimation();
-        _animationTimer.Start();
+        _animationTimer.Enabled = PopupMotion.Enabled;
+        SystemParameters.StaticPropertyChanged += OnSystemParameterChanged;
 
         _tooltipUpdateTimer = new System.Windows.Forms.Timer();
         _tooltipUpdateTimer.Interval = 1000;
@@ -108,7 +83,6 @@ public class TrayIconManager : IDisposable
         _systemMonitor.StartMonitoring();
 
         _notifyIcon.MouseClick += OnTrayIconClick;
-        _notifyIcon.MouseMove += OnTrayIconMouseMove;
         _notifyIcon.BalloonTipClicked += OnBalloonTipClicked;
 
         _settingsService.SettingsChanged += OnSettingsChanged;
@@ -116,9 +90,6 @@ public class TrayIconManager : IDisposable
         _reminderService.SessionEnded += OnSessionEnded;
     }
 
-    /// <summary>
-    /// 更新动画
-    /// </summary>
     private void OnReminderTriggered(object? sender, ReminderTriggeredEventArgs e)
     {
         try
@@ -209,6 +180,10 @@ public class TrayIconManager : IDisposable
                     _reminderService.StartFocus();
                     _pomodoroPopupWindow?.RefreshDisplay();
                 });
+        _reminderPopupWindow.Closed += (sender, _) =>
+        {
+            if (ReferenceEquals(sender, _reminderPopupWindow)) _reminderPopupWindow = null;
+        };
         _reminderPopupWindow.ShowAtBottomRight();
     }
 
@@ -275,8 +250,7 @@ public class TrayIconManager : IDisposable
     {
         if (_isFlashing) return;
 
-        var updateSw = Stopwatch.StartNew();
-        _animationGenerator.CpuUsage = GetLatestMetricsSnapshot().CpuUsage;
+        _animationGenerator.CpuUsage = _latestMetrics.CpuUsage;
 
         var elapsed = Math.Min(_frameClock.Elapsed.TotalSeconds, 0.1);
         _frameClock.Restart();
@@ -290,37 +264,27 @@ public class TrayIconManager : IDisposable
 
         if (!_frames.TryGetValue(frame, out var icon))
         {
-            var convertSw = Stopwatch.StartNew();
-            icon = ConvertDrawingImageToIcon(PetAnimationGenerator.Render(pet, frame, tray: true));
+            icon = LoadIcon(pet, frame);
             _frames.Add(frame, icon);
-            TrackPerf("ConvertDrawingImageToIcon", convertSw.Elapsed.TotalMilliseconds,
-                ref _iconConvertPerfCount, ref _iconConvertPerfTotalMs, ref _iconConvertPerfMaxMs,
-                interval: 120, slowThresholdMs: 8);
         }
         if (_notifyIcon!.Icon != icon)
         {
             _notifyIcon.Icon = icon;
             _normalIcon = icon;
         }
-
-        updateSw.Stop();
-        TrackPerf(
-            "UpdateAnimation",
-            updateSw.Elapsed.TotalMilliseconds,
-            ref _animationPerfCount,
-            ref _animationPerfTotalMs,
-            ref _animationPerfMaxMs,
-            interval: 120,
-            slowThresholdMs: 16);
     }
 
-    /// <summary>
-    /// 更新托盘提示
-    /// </summary>
+    private void OnSystemParameterChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(SystemParameters.ClientAreaAnimation)) return;
+        _animationTimer!.Enabled = PopupMotion.Enabled;
+        _frameClock.Reset();
+        UpdateAnimation();
+    }
+
     private void UpdateTooltip()
     {
-        var tooltipSw = Stopwatch.StartNew();
-        var metrics = GetLatestMetricsSnapshot();
+        var metrics = _latestMetrics;
         var remaining = _reminderService.GetRemainingTime();
         var modeLabel = _reminderService.CurrentMode == PomodoroMode.Break ? "休息" : "专注";
 
@@ -332,42 +296,10 @@ public class TrayIconManager : IDisposable
                       $"{modeLabel}剩余: {(int)remaining.TotalMinutes:00}:{remaining.Seconds:00}min";
 
         _notifyIcon!.Text = tooltip.Length > 127 ? tooltip[..127] : tooltip;
-
-        tooltipSw.Stop();
-        TrackPerf(
-            "UpdateTooltip",
-            tooltipSw.Elapsed.TotalMilliseconds,
-            ref _tooltipPerfCount,
-            ref _tooltipPerfTotalMs,
-            ref _tooltipPerfMaxMs,
-            interval: 30,
-            slowThresholdMs: 4);
     }
 
-    /// <summary>
-    /// 系统监控数据更新事件
-    /// </summary>
-    private void OnMetricsUpdated(object? sender, SystemMetrics metrics)
-    {
-        var snapshot = new MetricsSnapshot
-        {
-            CpuUsage = metrics.CpuUsage,
-            MemoryUsagePercent = metrics.MemoryUsagePercent,
-            MemoryTotalGB = metrics.MemoryTotalGB,
-            MemoryUsedGB = metrics.MemoryUsedGB,
-            NetworkSent = metrics.NetworkSent,
-            NetworkReceived = metrics.NetworkReceived
-        };
+    private void OnMetricsUpdated(object? sender, SystemMetrics metrics) => _latestMetrics = metrics;
 
-        lock (_metricsLock)
-        {
-            _latestMetrics = snapshot;
-        }
-    }
-
-    /// <summary>
-    /// 托盘图标点击事件
-    /// </summary>
     private void OnTrayIconClick(object? sender, MouseEventArgs e)
     {
         StopFlashing();
@@ -383,15 +315,7 @@ public class TrayIconManager : IDisposable
     }
 
     /// <summary>
-    /// 托盘图标鼠标移动事件
-    /// </summary>
-    private void OnTrayIconMouseMove(object? sender, MouseEventArgs e)
-    {
-        // 鼠标悬停时显示系统状态提示（由UpdateTooltip处理）
-    }
-
-    /// <summary>
-    /// 显示设置弹窗（切换显示/隐藏）
+    /// 切换系统状态弹窗
     /// </summary>
     private void ShowSettingsPopup(System.Drawing.Point point)
     {
@@ -413,6 +337,10 @@ public class TrayIconManager : IDisposable
             _autoStartService,
             _systemMonitor,
             ShutdownApplication);
+        _settingsPopupWindow.Closed += (sender, _) =>
+        {
+            if (ReferenceEquals(sender, _settingsPopupWindow)) _settingsPopupWindow = null;
+        };
         _settingsPopupWindow.ShowAtBottomRight(bottomMargin: 20);
     }
 
@@ -435,6 +363,10 @@ public class TrayIconManager : IDisposable
 
         _pomodoroPopupWindow?.Dispose();
         _pomodoroPopupWindow = new PomodoroPopupWindow(_settingsService, _reminderService);
+        _pomodoroPopupWindow.Closed += (sender, _) =>
+        {
+            if (ReferenceEquals(sender, _pomodoroPopupWindow)) _pomodoroPopupWindow = null;
+        };
         _pomodoroPopupWindow.ShowAtBottomRight(bottomMargin: 20);
     }
 
@@ -457,6 +389,8 @@ public class TrayIconManager : IDisposable
 
     private void OnSettingsChanged(object? sender, AppSettings settings)
     {
+        if (settings.Pet != _activePet) UpdateAnimation();
+
         // Setting an interval restarts a running session.
         if (_reminderService.FocusIntervalMinutes != settings.ReminderIntervalMinutes)
             _reminderService.SetInterval(settings.ReminderIntervalMinutes);
@@ -469,66 +403,28 @@ public class TrayIconManager : IDisposable
         System.Windows.Application.Current.Shutdown();
     }
 
-    private MetricsSnapshot GetLatestMetricsSnapshot()
-    {
-        lock (_metricsLock)
-        {
-            return _latestMetrics;
-        }
-    }
-
-    private static void TrackPerf(
-        string name,
-        double elapsedMs,
-        ref long count,
-        ref double totalMs,
-        ref double maxMs,
-        int interval,
-        double slowThresholdMs)
-    {
-        count++;
-        totalMs += elapsedMs;
-        maxMs = Math.Max(maxMs, elapsedMs);
-
-        if (elapsedMs >= slowThresholdMs)
-        {
-            Debug.WriteLine($"[Perf][{name}] slow {elapsedMs:F2}ms");
-        }
-
-        if (count % interval == 0)
-        {
-            var avgMs = totalMs / count;
-            Debug.WriteLine($"[Perf][{name}] samples={count} avg={avgMs:F2}ms max={maxMs:F2}ms");
-        }
-    }
-
-    /// <summary>
-    /// 将DrawingImage转换为Icon
-    /// </summary>
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr hIcon);
 
-    private Icon ConvertDrawingImageToIcon(DrawingImage drawingImage)
+    private static Icon LoadIcon(PetKind pet, int frame)
     {
-        // 使用适中分辨率渲染，减少 GDI+ 负担
-        int size = 64;
-        var drawingVisual = new DrawingVisual();
-        using (var drawingContext = drawingVisual.RenderOpen())
+        const int size = PetAnimationGenerator.TraySize;
+        using var stream = typeof(TrayIconManager).Assembly.GetManifestResourceStream("tray.frames")!;
+        using var reader = new BinaryReader(stream);
+        stream.Position = ((int)pet * PetAnimationGenerator.FrameCount + frame) * sizeof(int);
+        stream.Position = reader.ReadInt32();
+        using var compressed = new DeflateStream(stream, CompressionMode.Decompress);
+        var pixels = System.Buffers.ArrayPool<byte>.Shared.Rent(size * size * 4);
+        using var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+        try
         {
-            drawingContext.DrawImage(drawingImage, new Rect(0, 0, size, size));
+            compressed.ReadExactly(pixels, 0, size * size * 4);
+            var data = bmp.LockBits(new Rectangle(0, 0, size, size),
+                System.Drawing.Imaging.ImageLockMode.WriteOnly, bmp.PixelFormat);
+            try { Marshal.Copy(pixels, 0, data.Scan0, size * size * 4); }
+            finally { bmp.UnlockBits(data); }
         }
-
-        var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(drawingVisual);
-
-        // 转换为Icon
-        using var stream = new MemoryStream();
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        encoder.Save(stream);
-        stream.Position = 0;
-
-        using var bmp = new Bitmap(stream);
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(pixels); }
         IntPtr hIcon = bmp.GetHicon();
         try
         {
@@ -550,6 +446,7 @@ public class TrayIconManager : IDisposable
 
     public void Dispose()
     {
+        SystemParameters.StaticPropertyChanged -= OnSystemParameterChanged;
         _systemMonitor.MetricsUpdated -= OnMetricsUpdated;
         _settingsService.SettingsChanged -= OnSettingsChanged;
         _reminderService.ReminderTriggered -= OnReminderTriggered;
@@ -565,8 +462,8 @@ public class TrayIconManager : IDisposable
         _notifyIcon?.Dispose();
         ClearFrames();
         _settingsWindow?.Close();
-        _settingsPopupWindow?.Close();
-        _pomodoroPopupWindow?.Close();
-        _reminderPopupWindow?.Close();
+        _settingsPopupWindow?.Dispose();
+        _pomodoroPopupWindow?.Dispose();
+        _reminderPopupWindow?.Dispose();
     }
 }

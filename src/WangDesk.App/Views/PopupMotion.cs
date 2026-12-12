@@ -13,7 +13,8 @@ internal static class PopupMotion
     // Commit the final value first. Reversing an animation starts at its visible value,
     // and a completed clock never masks a later property change.
     public static void Tween(DependencyObject target, DependencyProperty property, double to,
-        int milliseconds, double? from = null, Action? completed = null, bool exiting = false)
+        int milliseconds, double? from = null, Action? completed = null, bool exiting = false,
+        int? frameRate = null)
     {
         double start = from ?? (double)target.GetValue(property);
         target.SetValue(property, to);
@@ -30,6 +31,7 @@ internal static class PopupMotion
             FillBehavior = FillBehavior.Stop,
             EasingFunction = new CubicEase { EasingMode = exiting ? EasingMode.EaseIn : EasingMode.EaseOut }
         };
+        if (frameRate.HasValue) Timeline.SetDesiredFrameRate(animation, frameRate);
         if (completed != null) animation.Completed += (_, _) => completed();
         animated.BeginAnimation(property, animation);
     }
