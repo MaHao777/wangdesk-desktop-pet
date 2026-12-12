@@ -1,57 +1,39 @@
 # WangDesk
 
-一个运行在 Windows 系统托盘的桌宠工具。  
-托盘默认显示奔跑的泰迪，可切换为柴犬、比格犬、橘猫、三花猫或暹罗猫，奔跑速度会映射当前 CPU 使用率，并提供番茄钟与系统状态查看能力。
+[English](README.md) · [简体中文](README.zh-CN.md)
 
-<p align="center">
-  <img src="src/WangDesk.App/assets/app.png" alt="WangDesk 应用图标" width="160" />
-</p>
+A Windows tray pet that runs faster as CPU usage rises. Click it to start a Pomodoro session or check how your PC is doing.
 
-![六款桌宠奔跑动画](docs/pets.gif)
+![Teddy, Shiba Inu, Beagle, orange tabby, calico and Siamese running](docs/pets.gif)
 
-## 开发目的
+## Download for Windows 10 and 11 (x64)
 
-本项目让那些在外工作或者学习的用户可以实时在电脑桌面上看到自家宠物的可爱卡通形象，同时提供番茄钟和系统状态查询等功能来让该程序兼具一些实用功能。
+Both packages include the .NET runtime. Exit any running copy of WangDesk before upgrading.
 
-## 功能
+- **[Installer](https://github.com/MaHao777/wangdesk-desktop-pet/releases/latest/download/setup.exe)** — Run `setup.exe`, then launch WangDesk from the Start menu.
+- **[Portable ZIP](https://github.com/MaHao777/wangdesk-desktop-pet/releases/latest/download/WangDesk-win-x64.zip)** — Extract the entire archive and run `WangDesk.App.exe`.
 
-- 托盘桌宠的奔跑速度随 CPU 使用率变化，关闭 Windows 动画后显示静态姿势
-- 右键点击托盘图标，选择「更换桌宠」，点击喜欢的形象即可切换并自动保存
-- 左键点击托盘图标：打开番茄钟弹窗（专注/休息计时）
-- 右键点击托盘图标：打开系统状态与设置弹窗（CPU、内存、磁盘、开机自启等）
+Look for the teddy next to the clock. If it’s hidden, open the tray overflow menu. WangDesk starts without a main window. The interface is in Chinese.
 
-## 运行环境
+## Tray controls
 
-- Windows 10/11
-- .NET 9 SDK
+| Action | What you can do |
+| --- | --- |
+| Left-click | Set focus and break durations, start or end a session, and see today’s total focus time. |
+| Right-click | Check CPU, memory, GPU, network traffic and disk space. Toggle launch at sign-in or quit WangDesk. |
+| Right-click → 更换桌宠 | Pick one of the six pets shown above. WangDesk remembers your choice. |
 
-## 快速开始
+Turning off Windows animations keeps the pet still. Both editions save preferences in `%AppData%\WangDesk\settings.json`.
 
-```bash
-dotnet restore
-dotnet run --project src/WangDesk.App/WangDesk.App.csproj
+## Build from source
+
+Use Windows and the .NET 9 SDK. The build generates the pet frames automatically.
+
+```powershell
+dotnet build WangDesk.sln -c Release
+dotnet run --project src/WangDesk.App -c Release
 ```
 
-## 构建
+Run `Start-WangDesk.cmd` for a quick launch. To package a build, run `Package-WangDesk.cmd` for the ZIP in `artifacts\packages`, or `Build-Setup.cmd` for both the ZIP and `artifacts\installers\setup.exe` (requires Inno Setup 6).
 
-```bash
-dotnet build src/WangDesk.App/WangDesk.App.csproj
-```
-
-## 发布
-
-```bash
-dotnet publish src/WangDesk.App/WangDesk.App.csproj -c Release -r win-x64 --self-contained false
-```
-
-## 配置文件
-
-应用设置保存于：
-
-`%AppData%\WangDesk\settings.json`
-
-## 演示图片
-
-<p align="center">
-  <img src="docs/image.png" alt="WangDesk 演示图片" width="150" />
-</p>
+Run `dotnet run --project tools/Smoke -c Release` to check all 864 animation frames and tray interactions. See the [performance measurements](docs/performance.md) and [UI guidelines](docs/ui.md) in Chinese.
