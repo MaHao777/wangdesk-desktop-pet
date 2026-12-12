@@ -4,8 +4,8 @@ setlocal EnableExtensions
 cd /d "%~dp0"
 
 set "PROJECT=src\WangDesk.App\WangDesk.App.csproj"
-set "RELEASE_EXE=src\WangDesk.App\bin\Release\net9.0-windows\WangDesk.App.exe"
-set "DEBUG_EXE=src\WangDesk.App\bin\Debug\net9.0-windows\WangDesk.App.exe"
+set "RELEASE_EXE=src\WangDesk.App\bin\Release\net9.0-windows10.0.19041.0\WangDesk.App.exe"
+set "DEBUG_EXE=src\WangDesk.App\bin\Debug\net9.0-windows10.0.19041.0\WangDesk.App.exe"
 set "MODE=%~1"
 
 if /I "%MODE%"=="--help" goto :help

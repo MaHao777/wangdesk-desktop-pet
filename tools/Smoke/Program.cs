@@ -166,13 +166,88 @@ internal class Smoke : ISettingsService, IAutoStartService
                     foreach (int y in new[] { 13, bmp.Height - 14 })
                         Check(Math.Abs(bmp.GetPixel(x, y).R - bmp.GetPixel(x, y < 20 ? 9 : bmp.Height - 10).R) < 10,
                             "Glass escaped corner");
+            var before = bmp.GetPixel(50, 110);
+            pattern.Background = Brushes.Lime;
+            await Task.Delay(400);
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+                g.CopyFromScreen((int)pos.X-12, (int)pos.Y-12, 0, 0, bmp.Size);
+            var after = bmp.GetPixel(50, 110);
+            Check(after.G - before.G > 25, $"Backdrop did not update: {before} -> {after}");
+            Console.WriteLine($"Live background: {before} -> {after}");
+            demo.Close();
+            await Task.Delay(350);
+            using (var g = System.Drawing.Graphics.FromImage(bmp))
+                g.CopyFromScreen((int)pos.X-12, (int)pos.Y-12, 0, 0, bmp.Size);
+            Check(bmp.GetPixel(50, 110).G > 245 && bmp.GetPixel(50,110).R is 0 or 255, "Glass layer left behind");
             pattern.Close();
             return;
         }
         using var tray = new TrayIconManager(monitor, settings, timer, settings);
         tray.Initialize();
+        if (Environment.GetCommandLineArgs().Contains("--preview"))
+        {
+            bool measure = Environment.GetCommandLineArgs().Contains("--measure");
+            if (measure) await Measure("Idle");
+            var hover = typeof(TrayIconManager).GetMethod("OnTrayHover", Private)!;
+            void SimulateHover() => hover.Invoke(tray, new object?[] { null, null });
+            // Simulate the tray continuing to report pointer motion during measurement.
+            var motion = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+            motion.Tick += (_, _) => SimulateHover();
+            motion.Start();
+            SimulateHover();
+            // Wait for the first composition frame even on a cold WPF startup.
+            for (int i = 0; i < 60; i++)
+            {
+                await Task.Delay(50);
+                var card = Field<object?>(tray, "_preview");
+                if (card != null && Field<System.Windows.Controls.Primitives.Popup>(card, "_popup")
+                    is { IsOpen: true }) break;
+            }
+            void PausePointerChecks()
+            {
+                var timer = Field<object>(tray, "_hoverTimer");
+                timer.GetType().GetMethod("Stop")!.Invoke(timer, null);
+                motion.Stop();
+            }
+            if (!measure) PausePointerChecks();
+            await Task.Delay(500);
+            var preview = Field<object>(tray, "_preview");
+            var popup = Field<System.Windows.Controls.Primitives.Popup>(preview, "_popup");
+            Check(popup.IsOpen, "Preview did not open");
+            Snapshot((Border)popup.Child, "preview");
+            if (measure)
+            {
+                await Measure("Preview");
+                Check(popup.IsOpen, "Preview closed during measurement");
+            }
+            Check(popup.Child.Opacity == 1, "Preview did not finish opening");
+            motion.Stop();
+            Call(tray, "HidePreview");
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                Check(popup.IsOpen, "Preview skipped exit animation");
+                await Task.Delay(50);
+                Check(popup.Child.Opacity is > 0 and < 1, "Preview did not fade");
+                var sprite = Field<Windows.UI.Composition.SpriteVisual?>(popup.Child, "_sprite");
+                if (sprite != null)
+                {
+                    var scale = ((ScaleTransform)popup.Child.RenderTransform).ScaleX;
+                    Check(Math.Abs(sprite.Scale.X - scale) < 0.0001 &&
+                        Math.Abs(sprite.Opacity - popup.Child.Opacity) < 0.0001, "Backdrop motion out of sync");
+                }
+                SimulateHover();
+                PausePointerChecks();
+                await Task.Delay(350);
+                Check(popup.IsOpen && popup.Child.Opacity == 1, "Preview did not reverse close");
+                Call(tray, "HidePreview");
+                await Task.Delay(220);
+            }
+            Check(!popup.IsOpen, "Preview did not close");
+            return;
+        }
         if (Environment.GetCommandLineArgs().Contains("--measure"))
         {
+            await Measure("Idle");
             using var status = new SettingsPopupWindow(settings, settings, monitor, () => {});
             status.ShowAtBottomRight();
             Field<DispatcherTimer>(status, "_closeTimer").Stop();

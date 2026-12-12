@@ -20,7 +20,10 @@ public class TrayIconManager : IDisposable
     private NotifyIcon? _notifyIcon;
     private readonly PetAnimationGenerator _animationGenerator;
     private System.Windows.Forms.Timer? _animationTimer;
-    private System.Windows.Forms.Timer? _tooltipUpdateTimer;
+    private readonly System.Windows.Forms.Timer _hoverTimer = new() { Interval = 100 };
+    private TrayPreview? _preview;
+    private System.Drawing.Point _hoverPoint;
+    private long _hoverStart, _lastMove, _lastRefresh;
     private System.Windows.Forms.Timer? _alertFlashTimer;
     private readonly ISystemMonitorService _systemMonitor;
     private readonly ISettingsService _settingsService;
@@ -59,7 +62,7 @@ public class TrayIconManager : IDisposable
     {
         _notifyIcon = new NotifyIcon
         {
-            Text = "旺旺桌宠 - CPU: 0%",
+            Text = string.Empty,
             Visible = true
         };
 
@@ -70,10 +73,9 @@ public class TrayIconManager : IDisposable
         _animationTimer.Enabled = PopupMotion.Enabled;
         SystemParameters.StaticPropertyChanged += OnSystemParameterChanged;
 
-        _tooltipUpdateTimer = new System.Windows.Forms.Timer();
-        _tooltipUpdateTimer.Interval = 1000;
-        _tooltipUpdateTimer.Tick += (s, e) => UpdateTooltip();
-        _tooltipUpdateTimer.Start();
+        _notifyIcon.MouseMove += OnTrayHover;
+        _notifyIcon.MouseDown += (_, _) => HidePreview();
+        _hoverTimer.Tick += (_, _) => CheckHover();
 
         _alertFlashTimer = new System.Windows.Forms.Timer();
         _alertFlashTimer.Interval = 500;
@@ -284,26 +286,49 @@ public class TrayIconManager : IDisposable
         UpdateAnimation();
     }
 
-    private void UpdateTooltip()
+    private bool HasPopup => _pomodoroPopupWindow?.IsOpen == true ||
+        _settingsPopupWindow?.IsOpen == true || _reminderPopupWindow?.IsOpen == true;
+
+    private void OnTrayHover(object? sender, MouseEventArgs e)
     {
-        var metrics = _latestMetrics;
-        var remaining = _reminderService.GetRemainingTime();
-        var modeLabel = _reminderService.CurrentMode == PomodoroMode.Break ? "休息" : "专注";
+        if (HasPopup || Control.MouseButtons != MouseButtons.None) return;
+        _hoverPoint = Cursor.Position;
+        _lastMove = Environment.TickCount64;
+        if (_hoverTimer.Enabled) return;
+        if (_preview?.IsClosing == true) _preview.Show();
+        _hoverStart = Environment.TickCount64;
+        _hoverTimer.Start();
+    }
 
-        var tooltip = $"旺旺桌宠\n" +
-                      $"CPU: {metrics.CpuUsage}%\n" +
-                      $"内存: {metrics.MemoryUsagePercent}% ({metrics.MemoryUsedGB:F1}/{metrics.MemoryTotalGB:F1} GB)\n" +
-                      $"上传: {metrics.NetworkSent}\n" +
-                      $"下载: {metrics.NetworkReceived}\n" +
-                      $"{modeLabel}剩余: {(int)remaining.TotalMinutes:00}:{remaining.Seconds:00}min";
+    private void CheckHover()
+    {
+        // NotifyIcon has no MouseLeave. Only check while the pointer is over the icon.
+        // Allow queued mouse events to catch up during movement inside the icon.
+        long now = Environment.TickCount64;
+        if (HasPopup || (Cursor.Position != _hoverPoint && now - _lastMove >= 150))
+        {
+            HidePreview();
+            return;
+        }
+        if (now - _hoverStart < 350 || (_preview?.IsOpen == true && now - _lastRefresh < 1000)) return;
+        _preview ??= new TrayPreview();
+        _preview.Update(_latestMetrics, _reminderService.GetRemainingTime(),
+            _reminderService.CurrentMode == PomodoroMode.Break);
+        if (!_preview.IsOpen) _preview.Show();
+        _lastRefresh = now;
+    }
 
-        _notifyIcon!.Text = tooltip.Length > 127 ? tooltip[..127] : tooltip;
+    private void HidePreview()
+    {
+        _hoverTimer.Stop();
+        _preview?.Hide();
     }
 
     private void OnMetricsUpdated(object? sender, SystemMetrics metrics) => _latestMetrics = metrics;
 
     private void OnTrayIconClick(object? sender, MouseEventArgs e)
     {
+        HidePreview();
         StopFlashing();
         
         if (e.Button == MouseButtons.Left)
@@ -474,8 +499,9 @@ public class TrayIconManager : IDisposable
 
         _animationTimer?.Stop();
         _animationTimer?.Dispose();
-        _tooltipUpdateTimer?.Stop();
-        _tooltipUpdateTimer?.Dispose();
+        _hoverTimer.Stop();
+        _preview?.Dismiss();
+        _hoverTimer.Dispose();
         _alertFlashTimer?.Stop();
         _alertFlashTimer?.Dispose();
         _redIcon?.Dispose();

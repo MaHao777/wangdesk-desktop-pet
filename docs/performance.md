@@ -40,7 +40,7 @@
 
 ~~~powershell
 dotnet build -c Release
-./tools/Measure-Tray.ps1 -Exe ./src/WangDesk.App/bin/Release/net9.0-windows/WangDesk.App.exe
+./tools/Measure-Tray.ps1 -Exe ./src/WangDesk.App/bin/Release/net9.0-windows10.0.19041.0/WangDesk.App.exe
 dotnet run --project tools/Smoke -c Release
 dotnet run --project tools/Smoke -c Release -- --measure
 dotnet publish src/WangDesk.App -c Release -r win-x64 --self-contained false -o artifacts/WangDesk

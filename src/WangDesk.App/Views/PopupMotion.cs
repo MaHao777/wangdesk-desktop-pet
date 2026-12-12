@@ -36,15 +36,15 @@ internal static class PopupMotion
         animated.BeginAnimation(property, animation);
     }
 
-    public static void Open(Border panel)
+    public static void Open(Border panel, bool resume = false)
     {
         panel.IsHitTestVisible = true;
-        var scale = new ScaleTransform();
+        var scale = resume && panel.RenderTransform is ScaleTransform current ? current : new ScaleTransform();
         panel.RenderTransformOrigin = new System.Windows.Point(0.75, 1);
         panel.RenderTransform = scale;
-        Tween(scale, ScaleTransform.ScaleXProperty, 1, 210, 0.965);
-        Tween(scale, ScaleTransform.ScaleYProperty, 1, 210, 0.965);
-        Tween(panel, UIElement.OpacityProperty, 1, 155, 0);
+        Tween(scale, ScaleTransform.ScaleXProperty, 1, 210, resume ? null : 0.965);
+        Tween(scale, ScaleTransform.ScaleYProperty, 1, 210, resume ? null : 0.965);
+        Tween(panel, UIElement.OpacityProperty, 1, 155, resume ? null : 0);
     }
 
     public static void Close(Border panel, Action closed)
