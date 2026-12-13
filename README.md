@@ -4,7 +4,9 @@
 
 A Windows tray pet that runs faster as CPU usage rises. Click it to start a Pomodoro session or check how your PC is doing.
 
-![Teddy, Shiba Inu, Beagle, orange tabby, calico and Siamese running](docs/pets.gif)
+[![WangDesk trailer · Windows tray pets](docs/wangdesk-cover.png)](https://github.com/MaHao777/wangdesk-desktop-pet/releases/download/v1.2.0/WangDesk.mp4)
+
+[**▶ Download the 32-second trailer**](https://github.com/MaHao777/wangdesk-desktop-pet/releases/download/v1.2.0/WangDesk.mp4) · MP4 · 1080p60 · 22.5 MB
 
 ## Download for Windows 10 and 11 (x64)
 
@@ -16,6 +18,8 @@ Both packages include the .NET runtime. Exit any running copy of WangDesk before
 Look for the teddy next to the clock. If it’s hidden, open the tray overflow menu. WangDesk starts without a main window. The interface is in Chinese.
 
 ## Tray controls
+
+![Teddy, Shiba Inu, Beagle, orange tabby, calico and Siamese running](docs/pets.gif)
 
 | Action | What you can do |
 | --- | --- |
