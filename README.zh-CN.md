@@ -4,7 +4,9 @@
 
 WangDesk 是一只住在 Windows 系统托盘里的桌宠。CPU 越忙，它跑得越快。点一下就能开始专注计时，右键可以查看电脑状态。
 
-![泰迪、柴犬、比格犬、橘猫、三花猫和暹罗猫的奔跑动画](docs/pets.gif)
+[![WangDesk 宣传片 · 你的 Windows 托盘搭子](docs/wangdesk-cover.png)](https://github.com/MaHao777/wangdesk-desktop-pet/releases/download/v1.2.0/WangDesk.mp4)
+
+[**▶ 下载 32 秒宣传片**](https://github.com/MaHao777/wangdesk-desktop-pet/releases/download/v1.2.0/WangDesk.mp4) · MP4 · 1080p60 · 22.5 MB
 
 ## 下载安装
 
@@ -16,6 +18,8 @@ WangDesk 是一只住在 Windows 系统托盘里的桌宠。CPU 越忙，它跑�
 启动后不会弹出主窗口。请在任务栏时钟旁找奔跑的泰迪。如果没看到，点开托盘的隐藏图标。
 
 ## 托盘操作
+
+![泰迪、柴犬、比格犬、橘猫、三花猫和暹罗猫的奔跑动画](docs/pets.gif)
 
 | 操作 | 功能 |
 | --- | --- |
